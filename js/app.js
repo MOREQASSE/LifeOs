@@ -128,7 +128,7 @@ function requestAnnihilation() {
       </div>
       <div class="annihilate-dialog__buttons">
         <button class="annihilate-btn annihilate-btn--go" data-annihilate="confirm">
-          <strong>OBLITERATE IT, YOU WIMPY LEGEND</strong>
+          <strong>OBLITERATE IT, IF YOU GOT THE BALLS FOR THAT</strong>
           <small>Regret is exactly one undo away</small>
         </button>
         <button class="annihilate-btn annihilate-btn--stay" data-annihilate="cancel">
