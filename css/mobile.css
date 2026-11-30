@@ -99,7 +99,7 @@
   box-shadow: var(--shadow-hard-lg);
   background: var(--ink-primary);
   color: #fff;
-  padding: 18px 14px 14px;
+  padding: 18px 14px 46px;
   min-height: 190px;
   display: flex;
   flex-direction: column;

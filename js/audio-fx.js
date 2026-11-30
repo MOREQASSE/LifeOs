@@ -86,6 +86,112 @@ export function confettiBurst(options = {}) {
   });
 }
 
+/** Deep descending rumble + filtered noise for the annihilation sequence. */
+export function playBlackhole() {
+  if (!audioEnabled) return;
+  const ctx = getContext();
+  if (!ctx) return;
+  const schedule = () => {
+    const now = ctx.currentTime + 0.01;
+    const osc = ctx.createOscillator();
+    const filter = ctx.createBiquadFilter();
+    const vol = ctx.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(220, now);
+    osc.frequency.exponentialRampToValueAtTime(22, now + 2.4);
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(1800, now);
+    filter.frequency.exponentialRampToValueAtTime(90, now + 2.4);
+    vol.gain.setValueAtTime(0.0001, now);
+    vol.gain.exponentialRampToValueAtTime(0.2, now + 0.28);
+    vol.gain.exponentialRampToValueAtTime(0.0001, now + 2.6);
+    osc.connect(filter).connect(vol).connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 2.7);
+
+    const buffer = ctx.createBuffer(1, Math.floor(ctx.sampleRate * 2.6), ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < data.length; i += 1) data[i] = (Math.random() * 2 - 1) * 0.35;
+    const noise = ctx.createBufferSource();
+    noise.buffer = buffer;
+    const noiseFilter = ctx.createBiquadFilter();
+    noiseFilter.type = 'lowpass';
+    noiseFilter.frequency.setValueAtTime(900, now);
+    noiseFilter.frequency.exponentialRampToValueAtTime(60, now + 2.6);
+    const noiseVol = ctx.createGain();
+    noiseVol.gain.setValueAtTime(0.0001, now);
+    noiseVol.gain.exponentialRampToValueAtTime(0.12, now + 0.35);
+    noiseVol.gain.exponentialRampToValueAtTime(0.0001, now + 2.6);
+    noise.connect(noiseFilter).connect(noiseVol).connect(ctx.destination);
+    noise.start(now);
+    noise.stop(now + 2.7);
+  };
+  if (ctx.state === 'suspended') ctx.resume().then(schedule).catch(() => {});
+  else schedule();
+}
+
+/** Full-screen gravitational-collapse sequence. Resolves when the void clears. */
+export function blackholeEffect({ labels = [], onPeak } = {}) {
+  const escape = (value) => String(value ?? '').replace(/[&<>"']/g, (char) => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+  }[char]));
+
+  return new Promise((resolve) => {
+    if (reducedMotion) {
+      setTimeout(() => { if (typeof onPeak === 'function') onPeak(); resolve(); }, 120);
+      return;
+    }
+    playBlackhole();
+    const overlay = document.createElement('div');
+    overlay.className = 'blackhole-overlay';
+
+    const source = labels.length ? labels : ['EVERYTHING'];
+    const kinds = ['task', 'workout', 'book', 'roadmap'];
+    let items = '';
+    let streaks = '';
+    for (let index = 0; index < 46; index += 1) {
+      const x = Math.round(Math.random() * window.innerWidth);
+      const y = Math.round(Math.random() * window.innerHeight);
+      const dx = Math.round(window.innerWidth / 2 - x);
+      const dy = Math.round(window.innerHeight / 2 - y);
+      const delay = (Math.random() * 0.9).toFixed(2);
+      const duration = (1.2 + Math.random() * 1.1).toFixed(2);
+      const spin = Math.round(360 + Math.random() * 1080);
+      const angle = Math.round(Math.random() * 180);
+      const label = source[index % source.length];
+      const kind = kinds[index % kinds.length];
+      items += `<div class="bh-item bh-item--${kind}" style="--x:${x}px;--y:${y}px;--dx:${dx}px;--dy:${dy}px;--delay:${delay}s;--dur:${duration}s;--spin:${spin}deg">${escape(label)}</div>`;
+      if (index % 2 === 0) {
+        streaks += `<div class="bh-streak" style="--x:${x}px;--y:${y}px;--angle:${angle}deg;--delay:${delay}s;--dur:${duration}s"></div>`;
+      }
+    }
+
+    overlay.innerHTML = `
+      <div class="bh-grid"></div>
+      <div class="bh-starfield"></div>
+      <div class="bh-ring bh-ring--outer"></div>
+      <div class="bh-ring"></div>
+      <div class="bh-ring bh-ring--inner"></div>
+      <div class="bh-lens"></div>
+      ${streaks}
+      ${items}
+      <div class="bh-core"></div>
+      <div class="bh-flash"></div>
+      <div class="bh-caption">GONE. ALL OF IT. EVEN THE EMBARRASSING PART.</div>`;
+    document.body.appendChild(overlay);
+
+    let peaked = false;
+    const peak = () => { if (!peaked) { peaked = true; if (typeof onPeak === 'function') onPeak(); } };
+    const peakTimer = setTimeout(peak, 1200);
+    setTimeout(peak, 2600);
+    setTimeout(() => {
+      clearTimeout(peakTimer);
+      overlay.remove();
+      resolve();
+    }, 2850);
+  });
+}
+
 export function staggerIn(root, selector = '[data-reveal]') {
   if (!root || reducedMotion) return;
   const nodes = Array.from(root.querySelectorAll(selector));

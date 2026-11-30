@@ -6,7 +6,7 @@
 import {
   init, getState, getConfig, saveConfig, subscribe, captureSnapshot, restoreSnapshot,
   exportBackupJSON, importBackupJSON, uid, todayStr, upsert, removeRecord, getRecord,
-  batch, PROVIDERS
+  batch, PROVIDERS, defaultDiscipline
 } from './store.js';
 import {
   setEnergy, rerouteDay, markMissed, completeBlock
@@ -14,7 +14,7 @@ import {
 import { runAgentLoop } from './ai-adapter.js';
 import { addBook, updateBook } from './books-api.js';
 import {
-  configureFx, playClick, playUiTick, playChord, confettiBurst,
+  configureFx, playClick, playUiTick, playChord, playBuzz, confettiBurst, blackholeEffect,
   toast, toastQuip, quip
 } from './audio-fx.js';
 import * as desktopUI from './desktop-ui.js';
@@ -91,6 +91,72 @@ function applyMode() {
   import('./audio-fx.js').then(({ staggerIn }) => staggerIn(root));
 }
 
+/* --------------------------- annihilation protocol ------------------------- */
+
+async function annihilate() {
+  pushUndo();
+  const discipline = {
+    ...defaultDiscipline(),
+    ledger: [{
+      timestamp: new Date().toISOString(),
+      delta: 0,
+      reason: 'BLACKHOLE INCIDENT — everything deleted. Undo if you have the spine.',
+      blockId: null
+    }]
+  };
+  await restoreSnapshot({
+    state: { roadmaps: [], blocks: [], workouts: [], books: [], discipline },
+    config: getConfig()
+  });
+  playBuzz();
+  toastQuip('delete', 'bad', 'EVERYTHING IS GONE. CONGRATULATIONS.');
+}
+
+function requestAnnihilation() {
+  if (document.querySelector('.annihilate-modal')) return;
+  const modal = document.createElement('div');
+  modal.className = 'annihilate-modal';
+  modal.innerHTML = `
+    <div class="annihilate-dialog" role="dialog" aria-modal="true" aria-label="Total annihilation protocol">
+      <div class="annihilate-dialog__head">
+        <i data-lucide="skull" width="20" height="20"></i>
+        <h2>Total annihilation protocol</h2>
+      </div>
+      <div class="annihilate-dialog__body">
+        <p>One tap and every <strong>task</strong>, workout, book and roadmap gets bent around a singularity and thrown into the total blackness. Even your excuses won't survive the event horizon.</p>
+        <p>You <strong>can</strong> undo it later. Just like most of your life decisions. No pressure, champion.</p>
+      </div>
+      <div class="annihilate-dialog__buttons">
+        <button class="annihilate-btn annihilate-btn--go" data-annihilate="confirm">
+          <strong>OBLITERATE IT, YOU WIMPY LEGEND</strong>
+          <small>Regret is exactly one undo away</small>
+        </button>
+        <button class="annihilate-btn annihilate-btn--stay" data-annihilate="cancel">
+          <strong>NOPE, I CHICKEN OUT (AS USUAL)</strong>
+          <small>Your digital hoard lives another day</small>
+        </button>
+      </div>
+    </div>`;
+  document.body.appendChild(modal);
+  if (window.lucide?.createIcons) window.lucide.createIcons();
+
+  const close = () => modal.remove();
+  modal.querySelector('[data-annihilate="cancel"]').addEventListener('click', close);
+  modal.addEventListener('click', (event) => { if (event.target === modal) close(); });
+  modal.querySelector('[data-annihilate="confirm"]').addEventListener('click', async () => {
+    close();
+    const state = getState();
+    const labels = [
+      ...state.blocks.map((block) => block.title),
+      ...state.workouts.map((workout) => workout.name),
+      ...state.books.map((book) => book.title),
+      ...state.roadmaps.map((roadmap) => roadmap.title)
+    ].filter(Boolean).slice(0, 60);
+    await blackholeEffect({ labels, onPeak: () => { annihilate(); } });
+    toast('SINGULARITY COMPLETE // UNDER THE LEDGER', 'bad');
+  });
+}
+
 /* -------------------------------- actions --------------------------------- */
 
 async function withUndo(fn) {
@@ -108,6 +174,7 @@ const ctx = {
   getRoadmap: (id) => getRecord('roadmaps', id),
   getDraft: () => '',
 
+  requestAnnihilation,
   setEnergy: async (level) => { await setEnergy(level); },
   cycleUiMode: () => {
     const current = getConfig().uiMode;

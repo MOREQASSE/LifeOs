@@ -209,10 +209,12 @@ function todayPanel(state, config) {
         <button class="giant-btn giant-btn--wide" data-action="block-miss" data-id="${esc(mission.id)}">${ic('x', 14)} MISS THIS BLOCK</button>
       </div>
       <div class="hero-hint">${ic('info', 10)} REROUTE re-ranks pending work and pushes Low-energy overflow to tomorrow.</div>
+      <button class="hero-nuke" data-action="annihilate">${ic('skull', 12)} DELETE ALL</button>
     </section>` : `<section class="hero-mission"><span class="hero-mission__label">${ic('circle-check', 11)} NO MISSION</span>
       <div class="hero-title">Board is clear.</div>
       <div class="hero-empty">Nothing pending. Either you executed everything, or you dodged the work. The ledger knows.</div>
       <div class="hero-actions"><button class="giant-btn giant-btn--reroute giant-btn--wide" data-action="reroute">${ic('route', 15)} REROUTE DAY</button></div>
+      <button class="hero-nuke" data-action="annihilate">${ic('skull', 12)} DELETE ALL</button>
     </section>`;
 
   const lanes = ENERGIES.map((energy) => {
@@ -581,6 +583,7 @@ function onClick(event) {
     case 'sheet-close': sheetOpen = false; ctx.refresh(); break;
     case 'sheet-view': sheetView = value; ctx.refresh(); break;
     case 'reroute': ctx.reroute(); break;
+    case 'annihilate': ctx.requestAnnihilation(); break;
     case 'undo': ctx.undo(); break;
     case 'redo': ctx.redo(); break;
     case 'export': ctx.exportBackup(); break;

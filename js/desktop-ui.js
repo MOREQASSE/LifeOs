@@ -382,6 +382,7 @@ function center(state, config) {
     <section class="mission" data-mission data-region="mission">
       <span class="section-title with-icon" style="color:#fff;margin:0">${ic('crosshair', 13)}<span>${mission ? 'CURRENT MISSION' : 'NO MISSION'}</span></span>
       ${missionHtml}
+      <button class="mission__nuke" data-action="annihilate" title="Delete absolutely everything. Yes, really.">${ic('skull', 12)} DELETE ALL</button>
     </section>
 
     <section class="timeline" data-region="timeline">
@@ -771,6 +772,7 @@ function onClick(event) {
     case 'export': ctx.exportBackup(); break;
     case 'import': ctx.importBackup(); break;
     case 'reroute': ctx.reroute(); break;
+    case 'annihilate': ctx.requestAnnihilation(); break;
     case 'undo': ctx.undo(); break;
     case 'redo': ctx.redo(); break;
     case 'domain-filter': activeDomain = value; ctx.refresh(); break;

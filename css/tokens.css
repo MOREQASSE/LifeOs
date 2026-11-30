@@ -255,6 +255,53 @@ a { color: inherit; }
 .fx-stamp { animation: fxStamp .32s steps(2, end); }
 @keyframes fxStamp { 0% { transform: scale(1.4) rotate(-6deg); opacity: .2; } 100% { transform: scale(1) rotate(0); opacity: 1; } }
 
+/* ---------------------- annihilation confirm + blackhole ------------------ */
+
+.annihilate-modal { position: fixed; inset: 0; z-index: 9998; display: grid; place-items: center; padding: 18px; background: rgba(13, 13, 13, .78); animation: fadeIn .18s ease-out; }
+.annihilate-dialog { width: min(100%, 520px); border: 4px solid var(--ink-primary); background: var(--bg-canvas); box-shadow: 10px 10px 0 var(--accent-crimson); padding: 0; position: relative; }
+.annihilate-dialog__head { background: var(--accent-crimson); color: #fff; border-bottom: 4px solid var(--ink-primary); padding: 11px 14px; display: flex; align-items: center; gap: 9px; }
+.annihilate-dialog__head h2 { margin: 0; font-family: var(--font-display); font-size: 15px; letter-spacing: .07em; text-transform: uppercase; }
+.annihilate-dialog__body { padding: 16px 16px 12px; }
+.annihilate-dialog__body p { font-family: var(--font-mono); font-size: 11px; line-height: 1.6; margin: 0 0 12px; }
+.annihilate-dialog__body strong { background: var(--accent-volt); padding: 0 4px; border: 2px solid var(--ink-primary); }
+.annihilate-dialog__buttons { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding: 0 16px 16px; }
+.annihilate-btn { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; border: var(--border-thick); box-shadow: var(--shadow-hard); padding: 10px 11px; min-height: 78px; text-align: left; font-family: var(--font-display); font-size: 12px; line-height: 1.15; text-transform: uppercase; letter-spacing: .02em; }
+.annihilate-btn strong { font-size: 12px; }
+.annihilate-btn small { font-family: var(--font-mono); font-size: 8px; font-weight: 700; letter-spacing: .04em; opacity: .75; text-transform: uppercase; }
+.annihilate-btn--go { background: var(--accent-crimson); color: #fff; }
+.annihilate-btn--stay { background: var(--bg-panel); color: var(--ink-primary); }
+.annihilate-btn:hover { transform: translate(-2px, -2px); box-shadow: 6px 6px 0 var(--ink-primary); }
+.annihilate-btn:active { transform: translate(4px, 4px); box-shadow: none; }
+@keyframes fadeIn { from { opacity: 0; } }
+
+.blackhole-overlay { position: fixed; inset: 0; z-index: 9999; overflow: hidden; background: #000; pointer-events: none; }
+.bh-grid { position: absolute; inset: -60%; background-image: linear-gradient(rgba(155, 120, 255, .22) 1px, transparent 1px), linear-gradient(90deg, rgba(155, 120, 255, .22) 1px, transparent 1px); background-size: 46px 46px; transform-origin: center; animation: bhWarp 2.7s cubic-bezier(.4, 0, .2, 1) forwards; }
+.bh-starfield { position: absolute; inset: -20%; background-image: radial-gradient(2px 2px at 20% 30%, #fff, transparent), radial-gradient(2px 2px at 70% 18%, #cbd5ff, transparent), radial-gradient(2px 2px at 45% 78%, #fff, transparent), radial-gradient(2px 2px at 84% 62%, #fff, transparent), radial-gradient(2px 2px at 12% 86%, #b48cff, transparent), radial-gradient(2px 2px at 58% 44%, #fff, transparent); background-size: 220px 220px, 310px 310px, 270px 270px, 340px 340px, 290px 290px, 360px 360px; animation: bhStars 2.5s linear forwards; }
+.bh-ring { position: absolute; left: 50%; top: 50%; width: 34vmax; height: 34vmax; margin: -17vmax 0 0 -17vmax; border-radius: 50%; background: conic-gradient(from 0deg, transparent 0 20deg, #b48cff 42deg, #5bc8ff 78deg, #fff 110deg, #ffb020 145deg, transparent 180deg 220deg, #d8ff3e 260deg, transparent 320deg); filter: blur(9px); opacity: .9; animation: bhSpin 2.6s cubic-bezier(.3, 0, .2, 1) forwards; }
+.bh-ring--inner { width: 20vmax; height: 20vmax; margin: -10vmax 0 0 -10vmax; background: conic-gradient(from 40deg, transparent 0 40deg, #fff 90deg, #5bc8ff 140deg, transparent 200deg 250deg, #ff4d4d 300deg, transparent 350deg); filter: blur(4px); animation-duration: 2.2s; }
+.bh-ring--outer { width: 54vmax; height: 54vmax; margin: -27vmax 0 0 -27vmax; background: conic-gradient(from 120deg, transparent 0 60deg, rgba(180, 140, 255, .7) 110deg, transparent 170deg 230deg, rgba(91, 200, 255, .6) 280deg, transparent 340deg); filter: blur(22px); opacity: .55; animation-duration: 2.8s; }
+.bh-core { position: absolute; left: 50%; top: 50%; width: 16vmax; height: 16vmax; margin: -8vmax 0 0 -8vmax; border-radius: 50%; background: radial-gradient(circle at 50% 50%, #000 0 54%, #050014 58%, #1b0033 63%, #000 72%); box-shadow: 0 0 0 2px rgba(255,255,255,.35), 0 0 60px 20px rgba(180,140,255,.45), inset 0 0 70px 30px #000; animation: bhCore 2.7s cubic-bezier(.55, 0, .15, 1) forwards; }
+.bh-lens { position: absolute; left: 50%; top: 50%; width: 26vmax; height: 26vmax; margin: -13vmax 0 0 -13vmax; border-radius: 50%; border: 1px solid rgba(255,255,255,.4); box-shadow: 0 0 0 1px rgba(180,140,255,.3), 0 0 0 2px rgba(91,200,255,.2), 0 0 40px rgba(255,255,255,.2); animation: bhLens 2.5s ease-in forwards; }
+.bh-item { position: absolute; left: var(--x); top: var(--y); max-width: 260px; border: 3px solid var(--ink-primary); background: var(--bg-panel); color: var(--ink-primary); box-shadow: var(--shadow-hard); padding: 7px 10px; font-family: var(--font-mono); font-size: 10px; font-weight: 800; text-transform: uppercase; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; animation: bhSuck var(--dur) cubic-bezier(.5, 0, .75, .2) var(--delay) forwards; }
+.bh-item--workout { background: var(--energy-peak); }
+.bh-item--book { background: var(--accent-violet); }
+.bh-item--roadmap { background: var(--accent-volt); }
+.bh-item--task { background: var(--accent-cyan); }
+.bh-streak { position: absolute; left: var(--x); top: var(--y); width: 2px; height: 80px; background: linear-gradient(transparent, #fff, transparent); transform-origin: top center; transform: rotate(var(--angle)); opacity: .7; animation: bhStreak var(--dur) linear var(--delay) forwards; }
+.bh-flash { position: absolute; inset: 0; background: #fff; opacity: 0; animation: bhFlash 2.7s ease-in forwards; }
+.bh-caption { position: absolute; left: 0; right: 0; bottom: 8%; text-align: center; font-family: var(--font-mono); font-size: 11px; letter-spacing: .28em; text-transform: uppercase; color: #fff; opacity: .8; animation: bhCaption 2.7s ease-in-out forwards; }
+@keyframes bhWarp { 0% { transform: scale(1) rotate(0); opacity: .9; } 60% { transform: scale(1.25) rotate(8deg); opacity: .6; } 100% { transform: scale(2.4) rotate(22deg); opacity: 0; } }
+@keyframes bhStars { 0% { transform: scale(1) rotate(0); opacity: .8; } 100% { transform: scale(3.2) rotate(40deg); opacity: 0; } }
+@keyframes bhSpin { 0% { transform: rotate(0) scale(.6); opacity: .9; } 70% { transform: rotate(760deg) scale(1.6); opacity: 1; } 100% { transform: rotate(1080deg) scale(4); opacity: 0; } }
+@keyframes bhCore { 0% { transform: scale(.05); } 40% { transform: scale(.75); } 75% { transform: scale(4.5); } 100% { transform: scale(16); } }
+@keyframes bhLens { 0% { transform: scale(.2); opacity: .9; } 100% { transform: scale(5); opacity: 0; } }
+@keyframes bhSuck { 0% { transform: translate(0, 0) rotate(0) scale(1); opacity: 1; } 70% { opacity: 1; } 100% { transform: translate(var(--dx), var(--dy)) rotate(var(--spin)) scale(.02); opacity: 0; } }
+@keyframes bhStreak { 0% { transform: rotate(var(--angle)) scaleY(.2); opacity: 0; } 30% { opacity: .9; } 100% { transform: rotate(var(--angle)) scaleY(4); opacity: 0; } }
+@keyframes bhFlash { 0%, 78% { opacity: 0; } 88% { opacity: .85; } 100% { opacity: 0; } }
+@keyframes bhCaption { 0%, 20% { opacity: 0; } 35%, 75% { opacity: .85; } 100% { opacity: 0; } }
+.mission__nuke, .hero-nuke { position: absolute; right: 12px; bottom: 10px; z-index: 3; border: 2px solid #fff; background: transparent; color: #fff; font-family: var(--font-display); font-size: 9px; letter-spacing: .08em; text-transform: uppercase; padding: 5px 8px; box-shadow: 2px 2px 0 var(--accent-crimson); display: inline-flex; align-items: center; gap: 5px; }
+.mission__nuke:hover, .hero-nuke:hover { background: var(--accent-crimson); }
+
 .reduced-motion * { animation-duration: .001ms !important; transition-duration: .001ms !important; }
 
 @media (prefers-reduced-motion: reduce) {
