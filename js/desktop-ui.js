@@ -344,8 +344,8 @@ function center(state, config) {
     <div class="mission__meta">
       ${chip(`${esc(mission.domain.toUpperCase())}`, 'chip--volt')}
       ${chip(`${esc(mission.energyWindow.toUpperCase())} FOCUS`, `chip--${mission.energyWindow}`)}
-      ${chip(`${mission.durationMinutes || 30} min`, '')}
-      ${chip(`${mission.disciplineWeight || 0} pts`, '')}
+      ${chip(`${mission.durationMinutes || 30} min`, 'chip--outline')}
+      ${chip(`${mission.disciplineWeight || 0} pts`, 'chip--outline')}
     </div>
     <div class="mission__actions">
       <button class="btn btn--primary" data-action="block-complete" data-id="${esc(mission.id)}">${ic('check', 14)} COMPLETE</button>

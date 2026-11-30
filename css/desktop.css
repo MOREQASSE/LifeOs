@@ -211,6 +211,7 @@
 .mission__title { font-family: var(--font-display); font-size: 22px; line-height: 1.1; margin: 6px 0 10px; letter-spacing: -.03em; }
 .mission__meta { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 12px; }
 .mission .chip { border-color: #fff; color: #fff; }
+.mission .chip--outline { background: #1a1a1a; color: #fff; border-color: #fff; }
 .mission .chip--volt, .mission .chip--peak { color: var(--ink-primary); border-color: var(--ink-primary); }
 .mission__actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .mission__empty { font-family: var(--font-mono); color: #bbb; font-size: 11px; }

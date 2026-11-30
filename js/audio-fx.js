@@ -236,105 +236,105 @@ export function slideUp(element) {
 
 const QUIPS = {
   complete: [
-    'One block down. Your future self is briefly considering a thank-you card.',
-    'Look at you, actually doing the thing. Terrifying.',
-    'Task closed. Procrastination has been placed on unpaid leave.',
-    'A tiny win. Don\'t let it go to your head — we\'re still deep in the trench.',
-    'Completed. The voices in your head are unimpressed but noticeably quieter.'
+    'Done. Even a broken clock gets lucky.',
+    'Wow, you did a thing. Want a medal or a nap?',
+    'Task dead. Your laziness filed a restraining order.',
+    'Tiny win. Put the confetti down, loser.',
+    'Finished. Your inner critic is out of breath and furious.'
   ],
   recovery: [
-    'Recovery logged. You can go back to being mildly functional.',
-    'Debt paid in sweat. Almost heroic. Almost.',
-    'The recovery protocol worked. Your therapist would be proud. Or just relieved.',
-    'You cleaned up your own mess. Character development, apparently.'
+    'Debt paid. Cleaning your own mess is not a personality.',
+    'Recovered. Look at you, fixing what you broke.',
+    'Back on track. Barely. Don\'t make it weird.',
+    'Recovery done. Adulthood called, you sent it to voicemail.'
   ],
   miss: [
-    'Well, that block is dead. Bold of you to kill your own momentum.',
-    'Missed. The streak is now a rumor with no reliable witnesses.',
-    'The ledger remembers. It has a deeply petty memory.',
-    'Noted: you and that deadline are no longer on speaking terms.',
-    'That task has left the building. It did not leave a forwarding address.'
+    'Missed. Your potential just filed for divorce.',
+    'Dead block. Cause of death: you.',
+    'Streak gone. Hope you at least enjoyed the nothing.',
+    'Failed. Spectacularly mediocre, as scheduled.',
+    'You flaked. The deadline is telling everyone.'
   ],
   locked: [
-    'Leisure locked. Enjoy the bitter aftertaste of your own choices.',
-    'No fun for you. Consequences are just plans with better PR.',
-    'The fun button has been removed. You\'ll learn to love spreadsheets.',
-    'Lockdown engaged. Your couch will survive without you, probably.',
-    'Reward access denied. The universe is being extremely extra today.'
+    'Fun locked. Cry about it in a spreadsheet.',
+    'Leisure denied. Earn it, you gremlin.',
+    'No fun for you. Go think about what you did.',
+    'Locked. Your couch has moved on.',
+    'Access denied. Even your hobbies are disappointed.'
   ],
   unlock: [
-    'Debt cleared. Leisure unlocked — try not to squander it like last time.',
-    'You bought back your fun. Congratulations on basic arithmetic.',
-    'Leisure is free again. Try to make it weird.',
-    'The couch accepts you back. It has been waiting. Judging. But waiting.',
-    'Unlocked. You may now be a normal person for approximately one evening.'
+    'Fun unlocked. Try not to waste it, again.',
+    'Debt cleared. You may now be useless in peace.',
+    'Leisure\'s back. Wow, a reward for basic effort.',
+    'Couch open. It lowered its standards for you.',
+    'Unlocked. Go rot responsibly.'
   ],
   reroute: [
-    'Schedule rearranged. Reality remains unimpressed.',
-    'Rerouted. Some tasks got yeeted to tomorrow. They\'ll be waiting. They always wait.',
-    'Day compressed like an overpacked suitcase. Welcome to the sequel.',
-    'Priorities re-sorted. Your excuses were not invited to this meeting.',
-    'Reroute complete. Tomorrow just received a gift basket of problems.'
+    'Rearranged. Same chaos, new outfit.',
+    'Rerouted. Tomorrow-you says thanks for nothing.',
+    'Day reshuffled. The mess is now mobile.',
+    'Priorities sorted. Your excuses got blocked.',
+    'Reroute done. You\'re just moving the corpses around.'
   ],
   defer: [
-    'Block deferred. Future you just got a gift basket of problems.',
-    'Pushed to tomorrow. Future you is already filing a complaint.',
-    'Deferred. Bold strategy: let tomorrow handle it. Tomorrow is not thrilled.',
-    'That task is now a tomorrow problem. You are remarkably generous with other people\'s time.'
+    'Deferred. Tomorrow-you is sharpening a knife.',
+    'Pushed back. Cowardice, now with a calendar.',
+    'Later. Your favorite lie, again.',
+    'Kicked to tomorrow. Future you hates your guts.'
   ],
   add: [
-    'Block injected. The noose is now nicely accessorized.',
-    'New task added. Your day just got a plot twist.',
-    'Another block. Because apparently sleep was optional.',
-    'Logged into the matrix of doom. Nice.'
+    'Added. Your doom has a new roommate.',
+    'New block. Sleep was overrated anyway.',
+    'Another task. Bold, for someone who ghosts them.',
+    'Logged. You\'re not busy, you\'re just cooked.'
   ],
   delete: [
-    'Block deleted. That\'s one Problem™ successfully ghosted.',
-    'Gone. Poof. The void accepts your offering.',
-    'Deleted. Deleted from existence, unlike your habits.',
-    'Removed. The task is now someone else\'s emotional support issue.'
+    'Deleted. Problem solved by pretending it never existed.',
+    'Gone. Like your self-discipline.',
+    'Wiped. Somebody else\'s problem now, congrats.',
+    'Removed. Denial is a valid strategy, apparently.'
   ],
   streak: [
-    'Clean day. Streak alive. Don\'t get cocky.',
-    'Full house of completed blocks. Suspiciously responsible of you.',
-    'Streak survives another sunrise. Miracles are technically possible.'
+    'Streak alive. Don\'t get cocky, champ.',
+    'Clean day. Suspicious. Who are you?',
+    'Streak lives. A miracle, and a clerical error.'
   ],
   link: [
-    'Block linked to a path. Now it has a purpose and a deadline. How exotic.',
-    'Tethered to the roadmap. No longer just floating aimlessly like your motivation.'
+    'Linked. Now your failure has a roadmap.',
+    'Tethered to the plan. Escape is no longer an option.'
   ],
   update: [
-    'Updated. The plan changes, the chaos stays.',
-    'Saved. Reality will be informed shortly.',
-    'Change logged. Your future self has been notified and is already sighing.'
+    'Updated. Still a mess, now with receipts.',
+    'Saved. Nobody asked, but sure.',
+    'Changed. Future you is already rolling their eyes.'
   ],
   set: [
-    'Set logged. Iron was mildly offended.',
-    'Weights moved. Gravity remains undefeated.',
-    'Another set in the bank. Your muscles will file a formal complaint tomorrow.'
+    'Set logged. Your gains are still fictional.',
+    'Lifted something. The iron is unimpressed.',
+    'Another set. Your muscles are writing hate mail.'
   ],
   book: [
-    'Book queued. Your "to-read" pile has achieved sentience.',
-    'Added to the reading list. That list is now a hoarding situation.',
-    'Another book. Because one unread pile was clearly not enough.'
+    'Book added. Your reading list is a graveyard.',
+    'Queued. You\'ll read it right after you die.',
+    'Another book. Buying is not reading, genius.'
   ],
   bookDone: [
-    'Book finished. You read a whole thing. We\'re all shocked.',
-    'Another book in the coffin of your TBR pile. Respect.',
-    'Finished. Your bookmark has been freed from its digital purgatory.'
+    'Finished a book. Stop, you\'ll hurt yourself.',
+    'Book done. Your bookmark finally got parole.',
+    'Read the whole thing. Call a doctor, something\'s off.'
   ],
   milestone: [
-    'Milestone done. Your roadmap is now slightly less of a drawing.',
-    'A tree in the path got trimmed. Progress, allegedly.',
-    'Milestone closed. The big plan inches closer to being real.'
+    'Milestone hit. The roadmap is now 2% less fiction.',
+    'Progress, allegedly. Don\'t frame it.',
+    'Closed. One lie fewer on the plan.'
   ],
   undo: [
-    'Rewound. Time travel is ethically dubious but emotionally satisfying.',
-    'Undo engaged. You have been granted a tiny, shameful second chance.'
+    'Undone. Pretending it never happened, classic.',
+    'Rewound. Second chances for the unremarkable.'
   ],
   clear: [
-    'Chat cleared. The coach remembers everything anyway.',
-    'Wiped the slate. The sarcasm is reloading.'
+    'Chat wiped. I still remember everything, creep.',
+    'Slate cleaned. Your shame is backed up.'
   ]
 };
 
