@@ -1,0 +1,39 @@
+{
+  "name": "LifeOS — Local Command Center",
+  "short_name": "LifeOS",
+  "description": "Energy-based life command center and AI tactical planner. 100% local, zero backend.",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#F4F1EA",
+  "theme_color": "#0D0D0D",
+  "lang": "en",
+  "categories": ["productivity", "education", "lifestyle", "utilities"],
+  "icons": [
+    {
+      "src": "./assets/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./assets/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Today Command",
+      "short_name": "Today",
+      "url": "./index.html?view=today"
+    },
+    {
+      "name": "AI Tactical Coach",
+      "short_name": "Coach",
+      "url": "./index.html?view=ai"
+    }
+  ]
+}

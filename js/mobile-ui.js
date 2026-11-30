@@ -1,0 +1,632 @@
+/**
+ * mobile-ui.js — Mobile Tactical View renderer & thumb/touch event bindings.
+ * Hero mission card, gym-ready logging and a slide-up AI drawer.
+ */
+
+import { getState, getConfig, saveConfig, todayStr, PROVIDERS } from './store.js';
+
+const ENERGIES = ['peak', 'steady', 'low'];
+const DOMAINS = ['academics', 'training', 'reading', 'career', 'growth', 'community', 'leisure'];
+const ROADMAP_DOMAINS = ['academics', 'career', 'growth', 'community'];
+
+let root = null;
+let ctx = null;
+let activeTab = 'today';
+let gymTab = 'gym';
+let sheetOpen = false;
+let sheetView = 'ai';
+let editingRoadmap = null;
+let mainScroll = 0;
+let chatScroll = 0;
+const drafts = {};
+const steppers = {};
+
+/* -------------------------------- helpers -------------------------------- */
+
+const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (char) => ({
+  '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+}[char]));
+
+const chip = (text, extra = '') => `<span class="chip ${extra}">${esc(text)}</span>`;
+
+const ic = (name, size = 14, extra = '') =>
+  `<i data-lucide="${name}" width="${size}" height="${size}" ${extra}></i>`;
+
+const DOMAIN_ICONS = {
+  academics: 'graduation-cap', training: 'dumbbell', reading: 'book-open',
+  career: 'briefcase', growth: 'sprout', community: 'users', leisure: 'sofa'
+};
+const ENERGY_ICONS = { peak: 'flame', steady: 'activity', low: 'battery-low' };
+
+function todayBlocks(state) {
+  const today = todayStr();
+  return state.blocks
+    .filter((block) => block.date === today)
+    .sort((a, b) => (a.order ?? 99) - (b.order ?? 99));
+}
+
+function pickMission(state, config) {
+  const pending = todayBlocks(state).filter((b) => b.status === 'pending' && b.domain !== 'leisure');
+  return pending.find((b) => b.energyWindow === config.currentEnergyLevel) || pending[0] || null;
+}
+
+function captureDrafts() {
+  if (!root) return;
+  root.querySelectorAll('[data-draft]').forEach((node) => { drafts[node.dataset.draft] = node.value; });
+  mainScroll = root.querySelector('.tactical-main')?.scrollTop || mainScroll;
+  chatScroll = root.querySelector('.chat-log-m')?.scrollTop || chatScroll;
+  root.querySelectorAll('[data-step-field]').forEach((node) => {
+    const id = node.dataset.stepId;
+    const field = node.dataset.stepField;
+    if (!steppers[id]) steppers[id] = {};
+    steppers[id][field] = Number(node.textContent) || 0;
+  });
+}
+
+function restoreDrafts() {
+  if (!root) return;
+  root.querySelectorAll('[data-draft]').forEach((node) => {
+    const key = node.dataset.draft;
+    if (Object.prototype.hasOwnProperty.call(drafts, key)) node.value = drafts[key];
+  });
+  const main = root.querySelector('.tactical-main');
+  if (main) main.scrollTop = mainScroll;
+  const chat = root.querySelector('.chat-log-m');
+  if (chat) chat.scrollTop = chat.scrollHeight + chatScroll;
+}
+
+function ensureSteppers(state) {
+  for (const workout of state.workouts) {
+    if (!steppers[workout.id]) {
+      steppers[workout.id] = {
+        sets: Number(workout.targetSets) || 3,
+        reps: parseInt(workout.targetReps, 10) || 8,
+        weightKg: Number(workout.currentWeightKg) || 0
+      };
+    }
+  }
+}
+
+/* --------------------------- status & shell ------------------------------- */
+
+function statusStrip(state, config) {
+  const d = state.discipline;
+  return `
+  <header class="status-strip">
+    <div class="brand-mini">${ic('zap', 16)}</div>
+    <div class="score-mini">
+      <div class="score-mini__num">${ic('shield', 13)} ${d.points}<small>PTS</small></div>
+      <div class="score-mini__label">${ic('flame', 8)} ${d.streakDays} STRK // ${ic('coins', 8)} ${d.debtPoints} DEBT</div>
+    </div>
+    <div class="energy-seg">
+      ${ENERGIES.map((energy) => `<button class="seg-btn ${config.currentEnergyLevel === energy ? 'is-active' : ''}" data-action="energy" data-value="${energy}">${ic(ENERGY_ICONS[energy], 10)} ${energy[0].toUpperCase()}</button>`).join('')}
+    </div>
+    ${d.leisureLocked ? `<span class="lockout-badge" data-lockout>${ic('lock', 9)} LOCKED</span>` : ''}
+    <div class="strip-actions">
+      <button class="strip-btn" data-action="ui-mode" title="UI preview">${ic('monitor', 10)} ${config.uiMode === 'auto' ? 'AUTO' : config.uiMode.toUpperCase().slice(0, 3)}</button>
+      <button class="strip-btn ${config.soundEnabled ? 'is-on' : ''}" data-action="sound">${ic(config.soundEnabled ? 'volume-2' : 'volume-x', 10)}</button>
+    </div>
+  </header>`;
+}
+
+function thumbBar() {
+  const tabs = [
+    ['today', 'list-checks', 'TODAY'], ['paths', 'map', 'PATHS'],
+    ['gym', 'dumbbell', 'GYM/BOOKS'], ['ai', 'bot', 'AI COACH']
+  ];
+  return `<nav class="thumb-bar">
+    ${tabs.map(([key, icon, label]) => `<button class="thumb-btn ${activeTab === key ? 'is-active' : ''}" data-action="tab" data-value="${key}">
+      <span class="thumb-icon">${ic(icon, 19)}</span><span class="thumb-label">${label}</span>
+    </button>`).join('')}
+  </nav>`;
+}
+
+/* ------------------------------ panels ----------------------------------- */
+
+function todayPanel(state, config) {
+  const blocks = todayBlocks(state);
+  const mission = pickMission(state, config);
+  const completed = blocks.filter((b) => b.status === 'completed').length;
+
+  const hero = mission ? `
+    <section class="hero-mission">
+      <span class="hero-mission__label">${ic('crosshair', 11)} CURRENT MISSION</span>
+      <div class="hero-title">${ic(DOMAIN_ICONS[mission.domain] || 'circle', 19)} ${esc(mission.title)}</div>
+      <div class="m-metrics">
+        <div class="m-metric">${ic('clock-3', 14)}<span class="m-metric__value">${mission.durationMinutes || 30}<small>min</small></span><span class="m-metric__key">FOCUS</span></div>
+        <div class="m-metric">${ic('target', 14)}<span class="m-metric__value">${mission.disciplineWeight || 0}<small>pts</small></span><span class="m-metric__key">AT STAKE</span></div>
+        <div class="m-metric">${ic(ENERGY_ICONS[mission.energyWindow], 14)}<span class="m-metric__value">${esc(mission.energyWindow.toUpperCase())}</span><span class="m-metric__key">ENERGY</span></div>
+      </div>
+      <div class="hero-actions">
+        <button class="giant-btn giant-btn--go" data-action="block-complete" data-id="${esc(mission.id)}">${ic('check', 16)} COMPLETE</button>
+        <button class="giant-btn giant-btn--reroute" data-action="reroute" title="Re-rank pending work by deadline, weight and energy; defer Low-energy overflow to tomorrow.">${ic('route', 15)} REROUTE</button>
+        <button class="giant-btn giant-btn--wide" data-action="block-miss" data-id="${esc(mission.id)}">${ic('x', 14)} MISS THIS BLOCK</button>
+      </div>
+      <div class="hero-hint">${ic('info', 10)} REROUTE re-ranks pending work and pushes Low-energy overflow to tomorrow.</div>
+    </section>` : `<section class="hero-mission"><span class="hero-mission__label">${ic('circle-check', 11)} NO MISSION</span>
+      <div class="hero-title">Board is clear.</div>
+      <div class="hero-empty">Nothing pending. Either you executed everything, or you dodged the work. The ledger knows.</div>
+      <div class="hero-actions"><button class="giant-btn giant-btn--reroute giant-btn--wide" data-action="reroute">${ic('route', 15)} REROUTE DAY</button></div>
+    </section>`;
+
+  const lanes = ENERGIES.map((energy) => {
+    const lane = blocks.filter((b) => b.energyWindow === energy);
+    return `<div class="m-section-title">${energy} // ${lane.length}</div>
+      ${lane.length ? lane.map((block) => {
+        const classes = ['m-block',
+          block.energyWindow === config.currentEnergyLevel ? 'is-matched' : '',
+          block.status === 'locked' ? 'is-locked' : '',
+          block.status === 'completed' ? 'is-done' : '',
+          block.status === 'missed' ? 'is-missed' : ''].filter(Boolean).join(' ');
+        return `<article class="${classes}">
+          <div class="domain-strip domain-${esc(block.domain)}"></div>
+          <div class="m-block__body">
+            <div class="m-block__domain">${ic(DOMAIN_ICONS[block.domain] || 'circle', 11)} ${esc(block.domain.toUpperCase())} ${chip(block.energyWindow.toUpperCase(), `chip--${block.energyWindow}`)}</div>
+            <div class="m-block__title">${esc(block.title)}</div>
+            <div class="m-block__meta">
+              <span>${ic('clock-3', 11)} ${block.durationMinutes || 30} MIN</span>
+              <span>${ic('target', 11)} ${block.disciplineWeight || 0} PTS AT STAKE</span>
+              ${block.isRecoveryTask ? chip('RECOVERY', 'chip--volt') : ''}
+            </div>
+          </div>
+          <div class="m-block__actions">
+            ${block.status === 'pending'
+              ? `<button class="tap-btn" data-action="block-complete" data-id="${esc(block.id)}">${ic('check', 14)} DONE</button>
+                 <button class="tap-btn tap-btn--miss" data-action="block-miss" data-id="${esc(block.id)}">${ic('x', 13)} MISS</button>`
+              : chip(block.status.toUpperCase(), block.status === 'completed' ? 'chip--volt' : 'chip--muted')}
+            <button class="tap-btn tap-btn--mini" data-action="block-delete" data-id="${esc(block.id)}">${ic('trash-2', 12)}</button>
+          </div>
+        </article>`;
+      }).join('') : '<div class="empty-state" style="margin-top:6px">Empty lane</div>'}`;
+  }).join('');
+
+  return `<div class="panel">
+    <div class="panel-head">
+      <div><h1 class="panel-title">${ic('layout-dashboard', 17)} TODAY // COMMAND</h1><div class="panel-sub">${ic('circle-check', 9)} ${completed}/${blocks.length} CLOSED // ${ic(ENERGY_ICONS[config.currentEnergyLevel], 9)} ${esc(config.currentEnergyLevel.toUpperCase())}</div></div>
+      <div class="row">
+        <button class="tap-btn tap-btn--mini" data-action="undo">UNDO</button>
+        <button class="tap-btn tap-btn--mini" data-action="redo">REDO</button>
+        <button class="tap-btn tap-btn--mini" data-action="export">JSON</button>
+        <button class="tap-btn tap-btn--mini" data-action="import">LOAD</button>
+      </div>
+    </div>
+    ${hero}
+    ${state.discipline.leisureLocked ? `
+    <div class="consequence-banner is-locked" data-lockout>
+      ${ic('lock', 18)}
+      <div><strong>LEISURE LOCKED</strong><span>DEBT ${state.discipline.debtPoints} PTS // CORE WORK ONLY UNTIL ZERO. TWO MISSED CORE BLOCKS RESET YOUR STREAK.</span></div>
+    </div>` : `
+    <div class="consequence-banner is-open">
+      ${ic('unlock', 18)}
+      <div><strong>LEISURE UNLOCKED</strong><span>DEBT 0 // YOU BOUGHT BACK YOUR DOWNTIME. DON'T BLOW IT.</span></div>
+    </div>`}
+    <div class="m-section-title">Execution queue</div>
+    ${lanes}
+    <form class="m-card m-form" data-form="add-block">
+      <div class="m-section-title">Inject block</div>
+      <div class="m-field"><label>Block title</label><input class="m-input" name="title" data-draft="mBlockTitle" placeholder="What gets done?" required></div>
+      <div class="m-form-row">
+        <div class="m-field"><label>Domain</label><select class="m-select" name="domain">${DOMAINS.map((d) => `<option value="${d}">${d}</option>`).join('')}</select></div>
+        <div class="m-field"><label>Energy</label><select class="m-select" name="energyWindow">${ENERGIES.map((e) => `<option value="${e}" ${e === config.currentEnergyLevel ? 'selected' : ''}>${e}</option>`).join('')}</select></div>
+      </div>
+      <div class="m-form-row">
+        <div class="m-field"><label>Minutes</label><input class="m-input" name="durationMinutes" type="number" value="30"></div>
+        <div class="m-field"><label>Weight</label><input class="m-input" name="disciplineWeight" type="number" value="10"></div>
+      </div>
+      <button class="tap-btn m-submit" type="submit">+ ADD BLOCK</button>
+    </form>
+  </div>`;
+}
+
+function pathsPanel(state) {
+  return `<div class="panel">
+    <div class="panel-head"><div><h1 class="panel-title">${ic('map', 17)} PATHS</h1><div class="panel-sub">LONG-GAME ROADMAPS // ${state.roadmaps.length} ACTIVE</div></div></div>
+    <div class="list">
+      ${state.roadmaps.length ? state.roadmaps.map((rm) => editingRoadmap === rm.id ? `
+        <article class="roadmap-m">
+          <form data-form="m-roadmap-edit" data-id="${esc(rm.id)}" class="m-form">
+            <div class="m-field"><label>Title</label><input class="m-input" name="title" value="${esc(rm.title)}"></div>
+            <div class="m-field"><label>Deadline</label><input class="m-input" name="deadline" type="date" value="${rm.deadline ? esc(rm.deadline.slice(0, 10)) : ''}"></div>
+            <div class="m-field"><label>Milestones</label>
+              ${rm.milestones.map((ms) => `<div class="milestone-edit-row">
+                <input class="m-input" name="ms_${esc(ms.id)}" value="${esc(ms.title)}">
+                <input type="hidden" name="done_${esc(ms.id)}" value="${ms.completed ? '1' : '0'}">
+                <button type="button" class="tap-btn tap-btn--mini" data-action="milestone-delete" data-id="${esc(rm.id)}" data-milestone="${esc(ms.id)}">${ic('trash-2', 12)}</button>
+              </div>`).join('')}
+              <input class="m-input" name="newMilestone" placeholder="+ Add milestone">
+            </div>
+            <div class="row"><button class="tap-btn" type="submit">${ic('save', 12)} SAVE</button><button type="button" class="tap-btn tap-btn--mini" data-action="roadmap-edit-cancel">CANCEL</button></div>
+          </form>
+        </article>` : `
+        <article class="roadmap-m">
+          <div class="roadmap-m__head">
+            <div><div class="roadmap-m__title">${esc(rm.title)}</div><div class="panel-sub">${esc(rm.domain)} // ${rm.deadline ? esc(rm.deadline.slice(0, 10)) : 'NO DEADLINE'}</div></div>
+            <div class="row">
+              <button class="tap-btn tap-btn--mini" data-action="roadmap-edit" data-id="${esc(rm.id)}">${ic('pencil', 12)}</button>
+              <button class="tap-btn tap-btn--mini" data-action="roadmap-delete" data-id="${esc(rm.id)}">${ic('trash-2', 12)}</button>
+            </div>
+          </div>
+          <div class="progress-line">${ic('activity', 10)} ${rm.progress || 0}% COMPLETE // ${state.blocks.filter((b) => b.roadmapId === rm.id).length} LINKED TASKS</div>
+          <div class="progress" style="margin:9px 0"><span style="width:${rm.progress || 0}%"></span></div>
+          ${rm.milestones.map((ms) => `<div class="milestone-m ${ms.completed ? 'is-done' : ''}">
+            <button class="check-m ${ms.completed ? 'is-done' : ''}" data-action="milestone-toggle" data-id="${esc(rm.id)}" data-milestone="${esc(ms.id)}">${ms.completed ? ic('check', 10) : ''}</button>
+            <span class="grow">${esc(ms.title)}</span>${chip(`${ms.estimatedBlocks || 0}b`, 'chip--muted')}
+          </div>`).join('')}
+        </article>`).join('') : '<div class="empty-state">No paths. Build one or ask the coach.</div>'}
+    </div>
+    <form class="m-card m-form" data-form="roadmap-form">
+      <div class="m-section-title">New path</div>
+      <div class="m-field"><label>Title</label><input class="m-input" name="title" data-draft="mRmTitle" placeholder="Roadmap title" required></div>
+      <div class="m-form-row">
+        <div class="m-field"><label>Domain</label><select class="m-select" name="domain">${ROADMAP_DOMAINS.map((d) => `<option value="${d}">${d}</option>`).join('')}</select></div>
+        <div class="m-field"><label>Deadline</label><input class="m-input" name="deadline" type="date"></div>
+      </div>
+      <div class="m-field"><label>Milestones (one per line)</label><textarea class="m-textarea" name="milestones" data-draft="mRmMilestones" placeholder="Phase 1&#10;Phase 2"></textarea></div>
+      <button class="tap-btn m-submit" type="submit">+ BUILD PATH</button>
+    </form>
+  </div>`;
+}
+
+function gymPanel(state) {
+  const workouts = state.workouts;
+  return `<div class="panel">
+    <div class="panel-head"><div><h1 class="panel-title">${ic('dumbbell', 17)} GYM / BOOKS</h1><div class="panel-sub">LOG SETS // QUEUE READING</div></div></div>
+    <div class="gym-tabs">
+      <button class="gym-tab ${gymTab === 'gym' ? 'is-active' : ''}" data-action="gym-tab" data-value="gym">${ic('dumbbell', 12)} GYM</button>
+      <button class="gym-tab ${gymTab === 'books' ? 'is-active' : ''}" data-action="gym-tab" data-value="books">${ic('book-open', 12)} BOOKS</button>
+    </div>
+    ${gymTab === 'gym' ? `
+      <div class="list">
+        ${workouts.length ? workouts.map((w) => {
+          const values = steppers[w.id] || { sets: 3, reps: 8, weightKg: 0 };
+          return `<article class="exercise-m">
+            <div class="exercise-m__head">
+              <div><div class="exercise-m__name">${ic('dumbbell', 13)} ${esc(w.name)}</div><div class="exercise-m__cat">${esc(w.category.toUpperCase())} // LAST ${esc(w.lastPerformed || 'NEVER')}</div></div>
+              <button class="tap-btn tap-btn--mini" data-action="workout-delete" data-id="${esc(w.id)}">${ic('trash-2', 12)}</button>
+            </div>
+            <div class="stepper-row">
+              ${[['sets', 'SETS'], ['reps', 'REPS'], ['weightKg', 'KG']].map(([field, label]) => `
+                <div class="stepper">
+                  <div class="stepper-label">${label}</div>
+                  <div class="stepper-val" data-step-id="${esc(w.id)}" data-step-field="${field}">${values[field]}</div>
+                  <div class="stepper-btns">
+                    <button class="stepper-btn" data-action="step" data-id="${esc(w.id)}" data-field="${field}" data-delta="-1">−</button>
+                    <button class="stepper-btn" data-action="step" data-id="${esc(w.id)}" data-field="${field}" data-delta="1">+</button>
+                  </div>
+                </div>`).join('')}
+            </div>
+            <button class="tap-btn log-set-btn" data-action="log-set" data-id="${esc(w.id)}">${ic('plus', 15)} LOG SET</button>
+          </article>`;
+        }).join('') : '<div class="empty-state">No exercises yet.</div>'}
+      </div>
+      <form class="m-card m-form" data-form="workout-form">
+        <div class="m-section-title">Add exercise</div>
+        <div class="m-field"><label>Name</label><input class="m-input" name="name" data-draft="mWoName" placeholder="e.g. Lat pulldown" required></div>
+        <div class="m-form-row">
+          <div class="m-field"><label>Category</label><input class="m-input" name="category" data-draft="mWoCategory" placeholder="biceps / custom"></div>
+          <div class="m-field"><label>Sets × Reps</label><input class="m-input" name="targetReps" value="8-10"></div>
+        </div>
+        <button class="tap-btn m-submit" type="submit">+ ADD EXERCISE</button>
+      </form>` : `
+      <form class="m-card m-form" data-form="book-form">
+        <div class="m-section-title">Queue a book</div>
+        <div class="m-field"><label>Title (EN / FR / AR)</label><input class="m-input" name="title" data-draft="mBookTitle" placeholder="Title" required></div>
+        <button class="tap-btn m-submit" type="submit">+ ADD BOOK</button>
+      </form>
+      <div class="list">
+        ${state.books.length ? state.books.map((book) => `
+          <article class="book-m">
+            ${book.coverUrl ? `<img class="book-m__cover" src="${esc(book.coverUrl)}" alt="" loading="lazy" referrerpolicy="no-referrer">`
+              : `<div class="book-m__cover book-m__cover--placeholder">${ic('book-open', 20)}</div>`}
+            <div class="book-m__body">
+              <div class="book-m__title">${ic('book-open', 12)} ${esc(book.title)}</div>
+              <div class="book-m__authors">${esc((book.authors || []).join(', ') || 'UNKNOWN AUTHOR')} // ${esc(book.language.toUpperCase())} // ${book.pagesRead}/${book.pageCount || '?'} PAGES</div>
+              <div class="book-m__actions">
+                <select data-change="book-status" data-id="${esc(book.id)}">
+                  ${['reading', 'queued', 'finished'].map((s) => `<option value="${s}" ${book.status === s ? 'selected' : ''}>${s.toUpperCase()}</option>`).join('')}
+                </select>
+                <button class="tap-btn tap-btn--mini" data-action="book-delete" data-id="${esc(book.id)}">${ic('trash-2', 12)}</button>
+              </div>
+            </div>
+          </article>`).join('') : '<div class="empty-state">Reading queue empty.</div>'}
+      </div>`}
+  </div>`;
+}
+
+/* -------------------------------- AI sheet -------------------------------- */
+
+function aiSheet(state, config) {
+  const chat = ctx.getChat();
+  const messages = chat.length ? chat.map((msg) => `
+    <div class="chat-msg-m chat-msg-m--${esc(msg.kind || msg.role)}">
+      <strong>${ic(msg.kind === 'tool' ? 'wrench' : msg.kind === 'error' ? 'triangle-alert' : msg.role === 'user' ? 'user' : 'bot', 10)} ${esc(msg.kind === 'tool' ? 'TOOL' : msg.kind === 'error' ? 'ERROR' : msg.role === 'user' ? 'YOU' : 'COACH')}</strong>
+      <div>${esc(msg.content)}</div>
+    </div>`).join('') : '<div class="chat-empty">COACH READY. FULL AUTHORITY. UNDO ARMED.</div>';
+
+  const aiView = `
+    <div class="chat-log-m">${messages}</div>
+    <div class="quick-m">
+      <button class="tap-btn" data-action="ai-quick" data-prompt="Plan my day around my current energy level. Be ruthless about priorities.">${ic('calendar-check', 12)} PLAN DAY</button>
+      <button class="tap-btn" data-action="ai-quick" data-prompt="Reroute what is left today and tell me what got cut and why.">${ic('route', 12)} REROUTE</button>
+      <button class="tap-btn" data-action="ai-quick" data-prompt="Audit my discipline. Lock leisure if needed and add a recovery task.">${ic('shield-alert', 12)} AUDIT</button>
+      <button class="tap-btn" data-action="ai-quick" data-prompt="Log a 4×8 bench press set at my current weight.">${ic('dumbbell', 12)} LOG SET</button>
+    </div>
+    <form class="chat-form-m" data-form="chat">
+      <textarea name="message" data-draft="mChatMessage" placeholder="Order the coach..." ${ctx.isBusy() ? 'disabled' : ''}></textarea>
+      <button class="tap-btn" type="submit" ${ctx.isBusy() ? 'disabled' : ''}>${ic('send', 14)}</button>
+    </form>
+    <details class="sheet-settings">
+      <summary>${ic('settings-2', 12)} AI SETTINGS / BYOK <span class="section-count">EXPAND</span></summary>
+      <div class="sheet-settings__body">
+        <div class="m-field"><label>Provider</label><select class="m-select" data-change="ai-provider">
+          ${[['pollinations', 'POLLINATIONS (FREE)'], ['groq', 'GROQ'], ['gemini', 'GEMINI'], ['openrouter', 'OPENROUTER']].map(([key, label]) => `<option value="${key}" ${config.provider === key ? 'selected' : ''}>${label}</option>`).join('')}
+        </select></div>
+        <div class="m-field"><label>Model</label><input class="m-input" data-draft="mModel" value="${esc(config.models[config.provider] || '')}"></div>
+        <div class="m-field span-2"><label>BYOK API key</label><input class="m-input" type="password" data-draft="mApiKey" value="${esc(config.apiKeys[config.provider] || '')}"></div>
+        <div class="m-field span-2"><label>Google Books key (optional)</label><input class="m-input" type="password" data-draft="mGoogleKey" value="${esc(config.googleBooksKey || '')}"></div>
+        <button class="tap-btn tap-btn--mini" data-action="ai-settings-save">${ic('save', 11)} SAVE KEY</button>
+        <button class="tap-btn tap-btn--mini" data-action="clear-chat">${ic('eraser', 11)} CLEAR CHAT</button>
+        <div class="panel-sub span-2">${esc(PROVIDERS[config.provider]?.note || '')}</div>
+      </div>
+    </details>`;
+
+  const manualView = `
+    <div class="manual-grid">
+      <form class="manual-form" data-form="m-quick-block">
+        <div class="manual-form__head">${ic('list-checks', 13)} QUICK BLOCK</div>
+        <input class="m-input" name="title" data-draft="mQuickBlock" placeholder="Task title" required>
+        <div class="m-form-row">
+          <select class="m-select" name="domain">${DOMAINS.map((d) => `<option value="${d}">${d}</option>`).join('')}</select>
+          <select class="m-select" name="energyWindow">${ENERGIES.map((e) => `<option value="${e}" ${e === config.currentEnergyLevel ? 'selected' : ''}>${e}</option>`).join('')}</select>
+        </div>
+        <button class="tap-btn" type="submit">${ic('plus', 13)} ADD BLOCK</button>
+      </form>
+      <form class="manual-form" data-form="m-quick-path">
+        <div class="manual-form__head">${ic('map', 13)} QUICK PATH</div>
+        <input class="m-input" name="title" data-draft="mQuickPath" placeholder="Roadmap title" required>
+        <select class="m-select" name="domain">${['academics', 'career', 'growth', 'community'].map((d) => `<option value="${d}">${d}</option>`).join('')}</select>
+        <button class="tap-btn" type="submit">${ic('plus', 13)} BUILD PATH</button>
+      </form>
+      <form class="manual-form" data-form="m-quick-lift">
+        <div class="manual-form__head">${ic('dumbbell', 13)} QUICK LIFT</div>
+        <input class="m-input" name="name" data-draft="mQuickLift" placeholder="Exercise name" required>
+        <input class="m-input" name="category" data-draft="mQuickLiftCat" placeholder="Category (e.g. chest)">
+        <button class="tap-btn" type="submit">${ic('plus', 13)} ADD EXERCISE</button>
+      </form>
+      <form class="manual-form" data-form="m-quick-book">
+        <div class="manual-form__head">${ic('book-open', 13)} QUICK BOOK</div>
+        <input class="m-input" name="title" data-draft="mQuickBook" placeholder="Book title" required>
+        <button class="tap-btn" type="submit">${ic('plus', 13)} QUEUE BOOK</button>
+      </form>
+    </div>`;
+
+  return `<div class="ai-sheet ${sheetOpen ? 'is-open' : ''}" id="mobile-ai-sheet">
+    <div class="ai-backdrop" data-action="sheet-close"></div>
+    <div class="sheet-body">
+      <div class="sheet-drag"></div>
+      <div class="sheet-head">
+        <h2>${ic('bot', 14)} AI TACTICAL COACH</h2>
+        <div class="row">
+          ${ctx.isBusy() ? chip('WORKING', 'chip--crimson') : chip('IDLE', 'chip--volt')}
+          <button class="strip-btn" data-action="sheet-close">CLOSE</button>
+        </div>
+      </div>
+      <div class="sheet-switch">
+        <button data-action="sheet-view" data-value="ai" class="${sheetView === 'ai' ? 'is-active' : ''}">${ic('bot', 12)} AI COACH</button>
+        <button data-action="sheet-view" data-value="manual" class="${sheetView === 'manual' ? 'is-active' : ''}">${ic('pencil', 12)} MANUAL BUILD</button>
+      </div>
+      ${sheetView === 'ai' ? aiView : manualView}
+    </div>
+  </div>`;
+}
+
+/* ---------------------------- lifecycle ---------------------------------- */
+
+export function mount(element, context) {
+  root = element;
+  ctx = context;
+  root.addEventListener('click', onClick);
+  root.addEventListener('change', onChange);
+  root.addEventListener('submit', onSubmit);
+}
+
+export function unmount() {
+  if (root) {
+    root.removeEventListener('click', onClick);
+    root.removeEventListener('change', onChange);
+    root.removeEventListener('submit', onSubmit);
+  }
+  root = null;
+}
+
+/** Open the slide-up AI drawer (used by the PWA shortcut). */
+export function openSheet() {
+  sheetOpen = true;
+  activeTab = 'today';
+}
+
+export function render(state, config, context) {
+  if (!root) return;
+  if (context) ctx = context;
+  captureDrafts();
+  ensureSteppers(state);
+  const panel = activeTab === 'today' ? todayPanel(state, config)
+    : activeTab === 'paths' ? pathsPanel(state)
+      : activeTab === 'gym' ? gymPanel(state)
+        : todayPanel(state, config);
+  root.innerHTML = `<div class="tactical">
+    ${statusStrip(state, config)}
+    <main class="tactical-main scroll-y">${panel}</main>
+    <button class="ai-fab" data-action="sheet-open">AI</button>
+    ${aiSheet(state, config)}
+    ${thumbBar()}
+  </div>`;
+  restoreDrafts();
+  if (window.lucide?.createIcons) window.lucide.createIcons({ attrs: { 'stroke-width': 2.5 } });
+}
+
+/* ------------------------------ events ----------------------------------- */
+
+function onClick(event) {
+  const button = event.target.closest('[data-action]');
+  if (!button || !ctx) return;
+  const { action, id, value, milestone, prompt, field, delta } = button.dataset;
+  event.preventDefault();
+
+  switch (action) {
+    case 'energy': ctx.setEnergy(value); break;
+    case 'ui-mode': ctx.cycleUiMode(); break;
+    case 'sound': ctx.toggleSound(); break;
+    case 'tab':
+      activeTab = value;
+      if (value === 'ai') { sheetOpen = true; activeTab = 'today'; }
+      ctx.refresh();
+      break;
+    case 'gym-tab': gymTab = value; mainScroll = 0; ctx.refresh(); break;
+    case 'sheet-open': sheetOpen = true; ctx.refresh(); break;
+    case 'sheet-close': sheetOpen = false; ctx.refresh(); break;
+    case 'sheet-view': sheetView = value; ctx.refresh(); break;
+    case 'reroute': ctx.reroute(); break;
+    case 'undo': ctx.undo(); break;
+    case 'redo': ctx.redo(); break;
+    case 'export': ctx.exportBackup(); break;
+    case 'import': ctx.importBackup(); break;
+    case 'block-complete': ctx.completeBlock(id); break;
+    case 'block-miss': ctx.missBlock(id); break;
+    case 'block-delete': ctx.deleteBlock(id); break;
+    case 'milestone-toggle': ctx.toggleMilestone(id, milestone); break;
+    case 'roadmap-edit': editingRoadmap = id; ctx.refresh(); break;
+    case 'roadmap-edit-cancel': editingRoadmap = null; ctx.refresh(); break;
+    case 'milestone-delete': ctx.deleteMilestone(id, milestone); break;
+    case 'roadmap-delete': ctx.deleteRoadmap(id); break;
+    case 'workout-delete': ctx.deleteWorkout(id); break;
+    case 'book-delete': ctx.deleteBook(id); break;
+    case 'step': {
+      if (!steppers[id]) steppers[id] = { sets: 3, reps: 8, weightKg: 0 };
+      const amount = Number(delta) || 1;
+      const step = field === 'weightKg' ? 2.5 : 1;
+      steppers[id][field] = Math.max(0, Number(steppers[id][field] || 0) + amount * step);
+      ctx.refresh();
+      break;
+    }
+    case 'log-set': ctx.logSet(id, { ...(steppers[id] || { sets: 3, reps: 8, weightKg: 0 }) }); break;
+    case 'ai-quick': ctx.sendAI(prompt); break;
+    case 'clear-chat': ctx.clearChat(); break;
+    case 'ai-settings-save': saveAiSettings(); break;
+    default: break;
+  }
+}
+
+function onChange(event) {
+  const node = event.target;
+  if (!ctx) return;
+  if (node.dataset.change === 'book-status') ctx.updateBook(node.dataset.id, { status: node.value });
+  if (node.dataset.change === 'ai-provider') {
+    const modelInput = root.querySelector('[data-draft="mModel"]');
+    if (modelInput) modelInput.value = getConfig().models[node.value] || '';
+    saveConfig({ provider: node.value });
+  }
+}
+
+function onSubmit(event) {
+  if (!ctx) return;
+  const form = event.target.closest('form[data-form]');
+  if (!form) return;
+  event.preventDefault();
+  const data = new FormData(form);
+  const get = (key) => String(data.get(key) ?? '').trim();
+
+  switch (form.dataset.form) {
+    case 'add-block':
+      ctx.addBlock({
+        title: get('title'), domain: get('domain'), energyWindow: get('energyWindow'),
+        durationMinutes: Number(get('durationMinutes')) || 30,
+        disciplineWeight: Number(get('disciplineWeight')) || 10
+      });
+      drafts.mBlockTitle = '';
+      break;
+    case 'm-roadmap-edit': {
+      const original = ctx.getRoadmap(form.dataset.id);
+      if (original) {
+        const milestones = original.milestones.map((ms) => ({
+          ...ms,
+          title: String(data.get(`ms_${ms.id}`) ?? ms.title).trim() || ms.title,
+          completed: data.get(`done_${ms.id}`) === '1'
+        }));
+        const extra = String(data.get('newMilestone') ?? '').trim();
+        if (extra) milestones.push({ id: `ms_${Date.now().toString(36)}`, title: extra, dueDate: null, completed: false, estimatedBlocks: 2 });
+        ctx.updateRoadmap(original.id, {
+          title: String(data.get('title') ?? '').trim() || original.title,
+          deadline: String(data.get('deadline') ?? '') || null,
+          milestones
+        });
+      }
+      editingRoadmap = null;
+      break;
+    }
+    case 'roadmap-form':
+      ctx.addRoadmap({
+        title: get('title'), domain: get('domain'), deadline: get('deadline') || null,
+        milestones: get('milestones').split('\n').map((line) => line.trim()).filter(Boolean)
+      });
+      drafts.mRmTitle = ''; drafts.mRmMilestones = '';
+      break;
+    case 'workout-form':
+      ctx.addWorkout({
+        name: get('name'), category: get('category') || 'custom',
+        targetSets: 3, targetReps: get('targetReps') || '8-10', currentWeightKg: 0
+      });
+      drafts.mWoName = ''; drafts.mWoCategory = '';
+      break;
+    case 'book-form':
+      ctx.addBook({ title: get('title') });
+      drafts.mBookTitle = '';
+      break;
+    case 'm-quick-block':
+      ctx.addBlock({
+        title: get('title'), domain: get('domain'), energyWindow: get('energyWindow'),
+        durationMinutes: 30, disciplineWeight: 10
+      });
+      drafts.mQuickBlock = '';
+      break;
+    case 'm-quick-path':
+      ctx.addRoadmap({
+        title: get('title'), domain: get('domain'), deadline: null, milestones: []
+      });
+      drafts.mQuickPath = '';
+      break;
+    case 'm-quick-lift':
+      ctx.addWorkout({
+        name: get('name'), category: get('category') || 'custom',
+        targetSets: 3, targetReps: '8-10', currentWeightKg: 0
+      });
+      drafts.mQuickLift = ''; drafts.mQuickLiftCat = '';
+      break;
+    case 'm-quick-book':
+      ctx.addBook({ title: get('title') });
+      drafts.mQuickBook = '';
+      break;
+    case 'chat': {
+      const message = get('message');
+      if (message) ctx.sendAI(message);
+      drafts.mChatMessage = '';
+      break;
+    }
+    default: break;
+  }
+}
+
+function saveAiSettings() {
+  const provider = root.querySelector('[data-change="ai-provider"]')?.value || 'groq';
+  const model = root.querySelector('[data-draft="mModel"]')?.value.trim();
+  const apiKey = root.querySelector('[data-draft="mApiKey"]')?.value.trim();
+  const googleBooksKey = root.querySelector('[data-draft="mGoogleKey"]')?.value.trim();
+  const config = getConfig();
+  saveConfig({
+    provider,
+    models: { ...config.models, [provider]: model || config.models[provider] },
+    apiKeys: { ...config.apiKeys, [provider]: apiKey },
+    googleBooksKey
+  });
+  ctx?.notify('KEY SAVED ON THIS DEVICE', 'good');
+}

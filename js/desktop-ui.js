@@ -1,0 +1,832 @@
+/**
+ * desktop-ui.js — Desktop Command Deck renderer & event bindings.
+ * Reads the single shared state tree and delegates every mutation back to app.js via ctx.
+ */
+
+import { getState, getConfig, saveConfig, todayStr, PROVIDERS } from './store.js';
+
+const ENERGIES = ['peak', 'steady', 'low'];
+const DOMAINS = ['academics', 'training', 'reading', 'career', 'growth', 'community', 'leisure'];
+const ROADMAP_DOMAINS = ['academics', 'career', 'growth', 'community'];
+
+let root = null;
+let ctx = null;
+let activeDomain = 'all';
+let activeCategory = 'all';
+let editingRoadmap = null;
+let addEnergy = 'peak';
+let dockView = 'ai';
+let charts = [];
+const drafts = {};
+
+/* -------------------------------- helpers -------------------------------- */
+
+const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (char) => ({
+  '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+}[char]));
+
+const chip = (text, extra = '') => `<span class="chip ${extra}">${esc(text)}</span>`;
+
+const ic = (name, size = 14, extra = '') =>
+  `<i data-lucide="${name}" width="${size}" height="${size}" ${extra}></i>`;
+
+const DOMAIN_ICONS = {
+  academics: 'graduation-cap', training: 'dumbbell', reading: 'book-open',
+  career: 'briefcase', growth: 'sprout', community: 'users', leisure: 'sofa'
+};
+const ENERGY_ICONS = { peak: 'flame', steady: 'activity', low: 'battery-low' };
+const STATUS_META = {
+  pending: { icon: 'circle-dashed', label: 'QUEUED', cls: 'chip--muted' },
+  completed: { icon: 'circle-check', label: 'DONE', cls: 'chip--volt' },
+  missed: { icon: 'circle-x', label: 'MISSED', cls: 'chip--crimson' },
+  locked: { icon: 'lock', label: 'LOCKED', cls: 'chip--muted' }
+};
+
+const sectionHead = (icon, text, trailing = '') =>
+  `<div class="section-title with-icon">${ic(icon, 13)}<span>${esc(text)}</span>${trailing}</div>`;
+
+function daysLeft(iso) {
+  if (!iso) return null;
+  const days = Math.ceil((new Date(iso).getTime() - Date.now()) / 86400000);
+  return days;
+}
+
+function deadlineChip(iso) {
+  const days = daysLeft(iso);
+  if (days === null) return chip('NO DEADLINE', 'chip--muted');
+  if (days < 0) return chip(`${Math.abs(days)}D OVERDUE`, 'chip--crimson');
+  return chip(`T-${days}D`, days <= 7 ? 'chip--crimson' : 'chip--volt');
+}
+
+function captureDrafts() {
+  if (!root) return;
+  root.querySelectorAll('[data-draft]').forEach((node) => { drafts[node.dataset.draft] = node.value; });
+}
+
+function restoreDrafts() {
+  if (!root) return;
+  root.querySelectorAll('[data-draft]').forEach((node) => {
+    const key = node.dataset.draft;
+    if (Object.prototype.hasOwnProperty.call(drafts, key)) node.value = drafts[key];
+  });
+}
+
+function todayBlocks(state) {
+  const today = todayStr();
+  return state.blocks
+    .filter((block) => block.date === today)
+    .sort((a, b) => (a.order ?? 99) - (b.order ?? 99));
+}
+
+function pickMission(state, config) {
+  const pending = todayBlocks(state).filter((b) => b.status === 'pending' && b.domain !== 'leisure');
+  return pending.find((b) => b.energyWindow === config.currentEnergyLevel) || pending[0] || null;
+}
+
+/* ------------------------------- templates ------------------------------- */
+
+function topbar(state, config) {
+  const now = new Date();
+  const dateLabel = now.toLocaleDateString(undefined, { weekday: 'short', day: '2-digit', month: 'short', year: 'numeric' }).toUpperCase();
+  const mode = config.uiMode || 'auto';
+  return `
+  <header class="deck-topbar">
+    <div class="brand">
+      <div class="brand-mark">L</div>
+      <div>
+        <div class="brand-name">LifeOS</div>
+        <div class="brand-tag"><i data-lucide="cpu" width="10" height="10"></i> Local command center</div>
+      </div>
+    </div>
+    <div class="topbar-meta">
+      <div class="topbar-date">${esc(dateLabel)}</div>
+      <div class="topbar-motto">ENERGY > CLOCK // DISCIPLINE > MOOD</div>
+    </div>
+    <div class="energy-switch">
+      <span class="eyebrow">Energy</span>
+      ${ENERGIES.map((energy) => `<button class="energy-btn ${config.currentEnergyLevel === energy ? 'is-active' : ''}" data-action="energy" data-value="${energy}">${energy}</button>`).join('')}
+    </div>
+    <div class="topbar-actions">
+      <button class="btn" data-action="ui-mode" title="Preview toggle: ${esc(mode)}">${ic('monitor', 12)} UI: ${esc(mode.toUpperCase())}</button>
+      <button class="btn ${config.soundEnabled ? 'is-on' : ''}" data-action="sound" title="Toggle audio">${ic(config.soundEnabled ? 'volume-2' : 'volume-x', 12)} SND</button>
+      <button class="btn ${config.reducedMotion ? 'is-on' : ''}" data-action="motion" title="Toggle reduced motion">${ic('accessibility', 12)} MOTION</button>
+      <button class="btn" data-action="export">${ic('download', 12)} EXPORT</button>
+      <button class="btn" data-action="import">${ic('upload', 12)} IMPORT</button>
+    </div>
+  </header>`;
+}
+
+function rail(state, config) {
+  const d = state.discipline;
+  const ledger = d.ledger.slice(0, 12).map((item) => {
+    const when = new Date(item.timestamp);
+    return `<div class="ledger-entry">
+      <span class="delta ${item.delta >= 0 ? 'plus' : 'minus'}">${ic(item.delta >= 0 ? 'arrow-up-right' : 'arrow-down-right', 10)}${item.delta >= 0 ? '+' : ''}${item.delta}</span>
+      <span class="reason">${esc(item.reason)}</span>
+      <span class="when">${when.toLocaleDateString(undefined, { day: '2-digit', month: 'short' })}</span>
+    </div>`;
+  }).join('');
+
+  const counts = DOMAINS.map((domain) => ({
+    domain,
+    count: state.blocks.filter((b) => b.date === todayStr() && b.domain === domain).length
+  }));
+  const maxDebt = 45;
+  const today = todayBlocks(state);
+  const readingCount = state.books.filter((b) => b.status !== 'finished').length;
+  const liftCount = state.workouts.filter((w) => w.category !== 'cardio').length;
+
+  const jump = (target, icon, label, value) => `
+    <button class="quick-tile" data-action="jump" data-jump="${target}">
+      ${ic(icon, 17)}
+      <strong>${esc(label)}</strong>
+      <small>${esc(value)}</small>
+    </button>`;
+
+  return `
+  <aside class="rail scroll-y">
+    <section class="card quick-nav">
+      ${sectionHead('compass', 'Quick access')}
+      <div class="quick-nav-grid">
+        ${jump('today-section', 'list-checks', 'TODAY', `${today.length} blocks`)}
+        ${jump('ws-roadmaps', 'map', 'PATHS', `${state.roadmaps.length} active`)}
+        ${jump('ws-training', 'dumbbell', 'SPLIT', `${liftCount} lifts`)}
+        ${jump('ws-books', 'book-open', 'BOOKS', `${readingCount} open`)}
+      </div>
+    </section>
+
+    <section class="card discipline-card ${d.leisureLocked ? 'card--crimson' : ''}" data-lockout>
+      <div class="score-hero">
+        <span class="score-hero__icon">${ic('shield', 26)}</span>
+        <div><div class="score-label">Discipline score</div><div class="score-big">${d.points}<small>PTS</small></div></div>
+      </div>
+      <div class="score-stats">
+        <div class="score-stat">${ic('flame', 13)}<strong>${d.streakDays}</strong><span>DAY STREAK</span></div>
+        <div class="score-stat">${ic('coins', 13)}<strong>${d.debtPoints}</strong><span>DEBT TO CLEAR</span></div>
+        <div class="score-stat">${ic(d.leisureLocked ? 'lock' : 'unlock', 13)}<strong>${d.leisureLocked ? 'LOCKED' : 'FREE'}</strong><span>LEISURE</span></div>
+      </div>
+      <div class="debt-bar">
+        <div class="score-label">${ic('coins', 10)} Debt clearance progress</div>
+        <div class="progress"><span style="width:${Math.min(100, (d.debtPoints / maxDebt) * 100)}%"></span></div>
+      </div>
+      ${d.leisureLocked ? `<div style="margin-top:10px"><span class="badge-lock">${ic('lock', 11)} LEISURE LOCKED</span></div>` : ''}
+    </section>
+
+    <section class="card">
+      ${sectionHead('chart-no-axes-column', 'Momentum // 7D', `<span class="section-count">POINT DELTA</span>`)}
+      <div class="chart-wrap chart-wrap--bar"><canvas id="momentum-chart"></canvas></div>
+    </section>
+
+    <section class="card">
+      ${sectionHead('radar', 'Domain balance', `<span class="section-count">CLOSED BLOCKS</span>`)}
+      <div class="chart-wrap chart-wrap--radar"><canvas id="domain-chart"></canvas></div>
+    </section>
+
+    <section class="card">
+      ${sectionHead('layers-3', 'Domain lanes')}
+      <div class="nav-list">
+        <button class="nav-item ${activeDomain === 'all' ? 'is-active' : ''}" data-action="domain-filter" data-value="all">${ic('layout-grid', 13)}<span>ALL LANES</span><span class="nav-count">${today.length}</span></button>
+        ${counts.map(({ domain, count }) => `<button class="nav-item ${activeDomain === domain ? 'is-active' : ''}" data-action="domain-filter" data-value="${domain}">${ic(DOMAIN_ICONS[domain], 13)}<span>${esc(domain)}</span><span class="nav-count">${count}</span></button>`).join('')}
+      </div>
+    </section>
+
+    <section class="card">
+      ${sectionHead('receipt-text', 'Ledger')}
+      <div class="ledger-list scroll-y">${ledger || '<div class="empty-state">No rulings yet</div>'}</div>
+      <div class="row" style="margin-top:9px">
+        <button class="btn btn--sm grow" data-action="undo">${ic('undo-2', 12)} UNDO</button>
+        <button class="btn btn--sm grow" data-action="redo">${ic('redo-2', 12)} REDO</button>
+      </div>
+    </section>
+  </aside>`;
+}
+
+function blockCard(block, energy) {
+  const matched = block.energyWindow === energy;
+  const classes = [
+    'block-card',
+    matched ? 'is-matched' : '',
+    block.status === 'locked' ? 'is-locked' : '',
+    block.status === 'completed' ? 'is-done' : '',
+    block.status === 'missed' ? 'is-missed' : ''
+  ].filter(Boolean).join(' ');
+  const actionable = block.status === 'pending';
+  const status = STATUS_META[block.status] || STATUS_META.pending;
+  return `
+  <article class="${classes}">
+    <div class="domain-strip domain-${esc(block.domain)}"></div>
+    <div class="block-card__body">
+      <div class="block-toprow">
+        <span class="block-domain">${ic(DOMAIN_ICONS[block.domain] || 'circle', 12)} ${esc(block.domain.toUpperCase())}</span>
+        <span class="chip chip--${block.energyWindow}">${ic(ENERGY_ICONS[block.energyWindow] || 'zap', 10)} ${esc(block.energyWindow.toUpperCase())}</span>
+        ${block.domain === 'leisure' && block.status === 'locked' ? `<span class="lock-flag">${ic('lock', 10)} LOCKED</span>` : ''}
+      </div>
+      <h3 class="block-title">${esc(block.title)}</h3>
+      <div class="block-metrics">
+        <div class="metric">
+          ${ic('clock-3', 13)}
+          <span class="metric-value">${block.durationMinutes || 30}<small>min</small></span>
+          <span class="metric-label">FOCUS</span>
+        </div>
+        <div class="metric">
+          ${ic('target', 13)}
+          <span class="metric-value">${Number(block.disciplineWeight) || 0}<small>pts</small></span>
+          <span class="metric-label">AT STAKE</span>
+        </div>
+        ${block.isRecoveryTask ? `<div class="metric metric--recovery">${ic('heart-pulse', 13)}<span class="metric-value">REC</span><span class="metric-label">DEBT CUT</span></div>` : ''}
+      </div>
+      <div class="block-link-row">
+        ${ic('link', 10)}
+        <select data-change="block-link" data-id="${esc(block.id)}" title="Link this task to a roadmap">
+          <option value="">NO PATH</option>
+          ${getState().roadmaps.map((rm) => `<option value="${esc(rm.id)}" ${block.roadmapId === rm.id ? 'selected' : ''}>${esc(rm.title)}</option>`).join('')}
+        </select>
+      </div>
+      <div class="block-foot">
+        <div class="energy-pips" aria-label="Move block to energy window">
+          ${ENERGIES.map((value) => `<button class="energy-pip ${value === block.energyWindow ? 'is-on' : ''}" data-action="block-energy" data-id="${esc(block.id)}" data-value="${value}" title="Move to ${value}">${ic(ENERGY_ICONS[value], 10)}<span>${value[0].toUpperCase()}</span></button>`).join('')}
+        </div>
+        <div class="block-actions">
+          ${actionable
+            ? `<button class="icon-btn icon-btn--go" data-action="block-complete" data-id="${esc(block.id)}" title="Complete block">${ic('check', 14)}</button>
+               <button class="icon-btn icon-btn--bad" data-action="block-miss" data-id="${esc(block.id)}" title="Mark missed">${ic('x', 14)}</button>`
+            : `<span class="chip ${status.cls}">${ic(status.icon, 10)} ${status.label}</span>`}
+          <button class="icon-btn" data-action="block-delete" data-id="${esc(block.id)}" title="Delete block">${ic('trash-2', 13)}</button>
+        </div>
+      </div>
+    </div>
+  </article>`;
+}
+
+function center(state, config) {
+  const blocks = todayBlocks(state);
+  const visible = activeDomain === 'all' ? blocks : blocks.filter((b) => b.domain === activeDomain);
+  const mission = pickMission(state, config);
+  const mismatch = mission ? '' : 'chip--muted';
+
+  const missionHtml = mission ? `
+    <div class="mission__title">${ic(DOMAIN_ICONS[mission.domain] || 'circle', 18)} ${esc(mission.title)}</div>
+    <div class="mission__meta">
+      ${chip(`${esc(mission.domain.toUpperCase())}`, 'chip--volt')}
+      ${chip(`${esc(mission.energyWindow.toUpperCase())} FOCUS`, `chip--${mission.energyWindow}`)}
+      ${chip(`${mission.durationMinutes || 30} min`, '')}
+      ${chip(`${mission.disciplineWeight || 0} pts`, '')}
+    </div>
+    <div class="mission__actions">
+      <button class="btn btn--primary" data-action="block-complete" data-id="${esc(mission.id)}">${ic('check', 14)} COMPLETE</button>
+      <button class="btn" data-action="mission-next" data-id="${esc(mission.id)}">${ic('skip-forward', 13)} DEFER</button>
+      <button class="btn btn--danger" data-action="block-miss" data-id="${esc(mission.id)}">${ic('x', 13)} MISS</button>
+    </div>` : `<div class="mission__empty">${ic('circle-check', 16)} No pending core missions. The board is clean — or you dodged the work. Check the timeline.</div>`;
+
+  return `
+  <main class="center scroll-y">
+    <div class="today-head" id="today-section">
+      <div>
+        <h1>${ic('layout-dashboard', 22)} TODAY <em>COMMAND</em></h1>
+        <div class="today-sub">${ic('circle-check', 10)} ${blocks.filter((b) => b.status === 'completed').length}/${blocks.length} BLOCKS CLOSED // ${activeDomain === 'all' ? 'ALL LANES' : esc(activeDomain.toUpperCase())}</div>
+      </div>
+      <div class="row">
+        <button class="btn btn--primary" data-action="reroute" title="Re-rank pending blocks by deadline, discipline weight and current energy; overflow Low-energy work past a 7h day cap gets pushed to tomorrow.">${ic('route', 13)} REROUTE DAY</button>
+        ${state.discipline.leisureLocked ? `<span class="chip chip--crimson">${ic('lock', 10)} LEISURE LOCKED</span>` : `<span class="chip chip--volt">${ic('unlock', 10)} LEISURE OPEN</span>`}
+      </div>
+    </div>
+    <div class="info-strip">${ic('info', 12)} <strong>REROUTE DAY</strong> re-ranks pending blocks by deadline → weight → energy match, then pushes low-priority Low-energy overflow to tomorrow (7h cap).</div>
+    ${state.discipline.leisureLocked ? `
+    <div class="consequence-banner is-locked" data-lockout>
+      ${ic('lock', 22)}
+      <div><strong>LEISURE LOCKED</strong><span>DEBT ${state.discipline.debtPoints} PTS // CORE WORK ONLY UNTIL IT HITS ZERO. TWO MISSED CORE BLOCKS IN A DAY RESET YOUR STREAK.</span></div>
+      ${ic('skull', 20)}
+    </div>` : `
+    <div class="consequence-banner is-open">
+      ${ic('unlock', 20)}
+      <div><strong>LEISURE UNLOCKED</strong><span>DEBT 0 // YOU BOUGHT BACK YOUR DOWNTIME. TRY NOT TO WASTE IT ON "JUST ONE MORE EPISODE".</span></div>
+    </div>`}
+
+    <section class="mission" data-mission>
+      <span class="section-title with-icon" style="color:#fff;margin:0">${ic('crosshair', 13)}<span>${mission ? 'CURRENT MISSION' : 'NO MISSION'}</span></span>
+      ${missionHtml}
+    </section>
+
+    <section class="timeline">
+      ${ENERGIES.map((energy) => {
+        const lane = visible.filter((b) => b.energyWindow === energy).sort((a, b) => (a.order ?? 99) - (b.order ?? 99));
+        return `<div class="energy-lane" data-energy="${energy}">
+          <div class="lane-head"><span>${ic(ENERGY_ICONS[energy], 12)} ${esc(energy.toUpperCase())}</span><span class="lane-count">${lane.length} BLOCKS</span></div>
+          <div class="lane-list">
+            ${lane.length ? lane.map((block) => blockCard(block, config.currentEnergyLevel)).join('') : '<div class="empty-state">Empty lane</div>'}
+            <button class="lane-add" data-action="lane-add" data-value="${energy}">+ add ${energy} block</button>
+          </div>
+        </div>`;
+      }).join('')}
+    </section>
+
+    <form class="card" data-form="add-block">
+      ${sectionHead('plus', 'Inject block')}
+      <div class="form-row">
+        <div class="field"><label>Title</label><input name="title" data-draft="blockTitle" placeholder="What must get done?" required></div>
+        <div class="field"><label>Domain</label><select name="domain">${DOMAINS.map((d) => `<option value="${d}">${d}</option>`).join('')}</select></div>
+        <div class="field"><label>Energy</label><select name="energyWindow">${ENERGIES.map((e) => `<option value="${e}" ${e === addEnergy ? 'selected' : ''}>${e}</option>`).join('')}</select></div>
+        <div class="field"><label>Minutes</label><input name="durationMinutes" type="number" min="5" value="30"></div>
+        <div class="field"><label>Weight</label><input name="disciplineWeight" type="number" min="0" value="10"></div>
+        <button class="btn btn--primary" type="submit">${ic('plus', 12)} ADD BLOCK</button>
+      </div>
+    </form>
+
+    <section class="workspace">
+      <div class="workspace-panel">${renderWorkspace(state)}</div>
+    </section>
+  </main>`;
+}
+
+function renderWorkspace(state) {
+  return `<div class="workspace-grid">
+    <section class="workspace-cell" id="ws-roadmaps">${sectionHead('map', 'Roadmap tree editor', `<span class="section-count">${state.roadmaps.length} PATHS</span>`)}${renderRoadmaps(state)}</section>
+    <section class="workspace-cell" id="ws-training">${sectionHead('dumbbell', 'Workout split matrix', `<span class="section-count">${state.workouts.length} EXERCISES</span>`)}${renderTraining(state)}</section>
+    <section class="workspace-cell workspace-cell--books" id="ws-books">${sectionHead('book-open', 'Reading queue', `<span class="section-count">${state.books.filter((b) => b.status !== 'finished').length} OPEN</span>`)}${renderBooks(state)}</section>
+  </div>`;
+}
+
+function renderRoadmaps(state) {
+  const linked = (id) => state.blocks.filter((b) => b.roadmapId === id).length;
+  return `
+    <form class="form-row" data-form="roadmap-form" style="margin-bottom:12px">
+      <div class="field"><label>Title</label><input name="title" data-draft="rmTitle" placeholder="Roadmap title" required></div>
+      <div class="field"><label>Domain</label><select name="domain">${ROADMAP_DOMAINS.map((d) => `<option value="${d}">${d}</option>`).join('')}</select></div>
+      <div class="field"><label>Deadline</label><input name="deadline" type="date"></div>
+      <div class="field" style="flex:2 1 260px"><label>Milestones (one per line)</label><textarea name="milestones" data-draft="rmMilestones" placeholder="Phase 1&#10;Phase 2"></textarea></div>
+      <button class="btn btn--dark" type="submit">${ic('plus', 12)} BUILD PATH</button>
+    </form>
+    <div class="list">
+      ${state.roadmaps.length ? state.roadmaps.map((rm) => editingRoadmap === rm.id ? `
+        <article class="roadmap-card is-editing">
+          <div class="domain-strip domain-${esc(rm.domain)}"></div>
+          <div class="roadmap-card__body">
+            <form class="rm-edit-form" data-form="roadmap-edit" data-id="${esc(rm.id)}">
+              <div class="field"><label>Title</label><input name="title" value="${esc(rm.title)}"></div>
+              <div class="field"><label>Deadline</label><input name="deadline" type="date" value="${rm.deadline ? esc(rm.deadline.slice(0, 10)) : ''}"></div>
+              <div class="field"><label>Milestones // edit, remove or append</label>
+                ${rm.milestones.map((ms) => `<div class="milestone-edit-row">
+                  <input name="ms_${esc(ms.id)}" value="${esc(ms.title)}">
+                  <input type="hidden" name="done_${esc(ms.id)}" value="${ms.completed ? '1' : '0'}">
+                  <button type="button" class="btn btn--sm btn--icon" data-action="milestone-delete" data-id="${esc(rm.id)}" data-milestone="${esc(ms.id)}" title="Remove milestone">${ic('trash-2', 11)}</button>
+                </div>`).join('') || '<div class="empty-state">No milestones</div>'}
+                <input name="newMilestone" placeholder="+ Add a milestone">
+              </div>
+              <div class="row"><button class="btn btn--sm btn--primary" type="submit">${ic('save', 11)} SAVE PATH</button><button type="button" class="btn btn--sm" data-action="roadmap-edit-cancel">CANCEL</button></div>
+            </form>
+          </div>
+        </article>` : `
+        <article class="roadmap-card">
+          <div class="domain-strip domain-${esc(rm.domain)}"></div>
+          <div class="roadmap-card__body">
+            <div class="row row--between">
+              <div class="roadmap-title">${ic(DOMAIN_ICONS[rm.domain] || 'map', 14)} ${esc(rm.title)}</div>
+              <div class="row">${deadlineChip(rm.deadline)}<button class="btn btn--sm btn--icon" data-action="roadmap-edit" data-id="${esc(rm.id)}" title="Edit roadmap">${ic('pencil', 12)}</button><button class="btn btn--sm btn--icon" data-action="roadmap-delete" data-id="${esc(rm.id)}" title="Delete">${ic('trash-2', 12)}</button></div>
+            </div>
+            <div class="roadmap-meta">${chip(rm.domain, 'chip--muted')}${chip(rm.createdBy, 'chip--muted')}${chip(`${linked(rm.id)} LINKED TASKS`, 'chip--volt')}</div>
+            <div class="progress-line">${ic('activity', 10)} ${rm.progress || 0}% COMPLETE // ${rm.milestones.filter((m) => m.completed).length}/${rm.milestones.length} MILESTONES</div>
+            <div class="progress"><span style="width:${rm.progress || 0}%"></span></div>
+            <div class="milestone-list">
+              ${rm.milestones.map((ms) => `<div class="milestone-row ${ms.completed ? 'is-done' : ''}">
+                <button class="milestone-check ${ms.completed ? 'is-done' : ''}" data-action="milestone-toggle" data-id="${esc(rm.id)}" data-milestone="${esc(ms.id)}">${ms.completed ? ic('check', 10) : ''}</button>
+                <span class="grow">${esc(ms.title)}</span>
+                ${ms.dueDate ? chip(esc(ms.dueDate), 'chip--muted') : ''}
+                ${chip(`${ms.estimatedBlocks || 0} blocks`, 'chip--muted')}
+              </div>`).join('') || '<div class="empty-state">No milestones</div>'}
+            </div>
+          </div>
+        </article>`).join('') : '<div class="empty-state">No paths yet. Build one above or ask the AI coach.</div>'}
+    </div>`;
+}
+
+function renderCategoryChips(state) {
+  const categories = ['all', ...new Set(state.workouts.map((w) => w.category))];
+  return categories.map((category) => `<button class="category-chip ${activeCategory === category ? 'is-active' : ''}" data-action="category-filter" data-value="${esc(category)}">${ic(category === 'all' ? 'layout-grid' : 'dumbbell', 11)} ${esc(category.toUpperCase())}</button>`).join('');
+}
+
+function renderWorkoutGrid(state) {
+  const workouts = activeCategory === 'all' ? state.workouts : state.workouts.filter((w) => w.category === activeCategory);
+  return workouts.length ? workouts.map((w) => `
+    <article class="workout-card">
+      <div class="exercise-head">
+        <div><div class="exercise-name">${ic('dumbbell', 13)} ${esc(w.name)}</div><div class="exercise-meta">${esc(w.category.toUpperCase())} // ${w.targetSets} SETS × ${esc(w.targetReps)} REPS // ${w.currentWeightKg} KG</div></div>
+        <button class="btn btn--sm btn--icon" data-action="workout-delete" data-id="${esc(w.id)}" title="Delete">${ic('trash-2', 12)}</button>
+      </div>
+      <form class="log-row" data-form="log-set" data-id="${esc(w.id)}">
+        <div class="field"><label>Sets</label><input name="sets" type="number" value="${w.targetSets}"></div>
+        <div class="field"><label>Reps</label><input name="reps" type="number" value="${parseInt(w.targetReps, 10) || 8}"></div>
+        <div class="field"><label>Kg</label><input name="weightKg" type="number" step="0.5" value="${w.currentWeightKg}"></div>
+        <button class="btn btn--sm btn--primary" type="submit">${ic('plus', 11)} LOG SET</button>
+      </form>
+      <div class="history-line">${ic('calendar-days', 10)} LAST: ${w.lastPerformed || 'NEVER'} // ${(w.history || []).length} LOGGED SETS</div>
+    </article>`).join('') : '<div class="empty-state">No exercises in this category.</div>';
+}
+
+function renderTraining(state) {
+  return `
+    <div class="category-chips">${renderCategoryChips(state)}</div>
+    <form class="form-row" data-form="workout-form" style="margin-bottom:12px">
+      <div class="field"><label>Exercise</label><input name="name" data-draft="woName" placeholder="e.g. Incline dumbbell press" required></div>
+      <div class="field"><label>Category</label><input name="category" data-draft="woCategory" placeholder="chest / custom"></div>
+      <div class="field"><label>Sets</label><input name="targetSets" type="number" value="3"></div>
+      <div class="field"><label>Reps</label><input name="targetReps" value="8-10"></div>
+      <div class="field"><label>Weight kg</label><input name="currentWeightKg" type="number" step="0.5" value="0"></div>
+      <button class="btn btn--dark" type="submit">${ic('plus', 12)} ADD EXERCISE</button>
+    </form>
+    <div class="workout-grid">${renderWorkoutGrid(state)}</div>`;
+}
+
+function renderBooks(state) {
+  return `
+    <form class="form-row" data-form="book-form" style="margin-bottom:12px">
+      <div class="field" style="flex:2 1 240px"><label>Book title (EN / FR / AR)</label><input name="title" data-draft="bookTitle" placeholder="Title — enrichment runs in background" required></div>
+      <div class="field"><label>Language</label><select name="language"><option value="">auto</option><option value="ar">ar</option><option value="en">en</option><option value="fr">fr</option><option value="other">other</option></select></div>
+      <button class="btn btn--dark" type="submit">${ic('plus', 12)} QUEUE BOOK</button>
+    </form>
+    <div class="book-list">
+      ${state.books.length ? state.books.map((book) => `
+        <article class="book-card">
+          ${book.coverUrl
+            ? `<img class="book-cover" src="${esc(book.coverUrl)}" alt="" loading="lazy" referrerpolicy="no-referrer">`
+            : `<div class="book-cover book-cover--placeholder">${ic('book-open', 20)}</div>`}
+          <div class="book-info">
+            <div class="book-title">${ic('book-open', 12)} ${esc(book.title)}</div>
+            <div class="book-authors">${esc((book.authors || []).join(', ') || 'UNKNOWN AUTHOR')} // ${esc(book.language.toUpperCase())} // ${esc(book.sourceApi)}</div>
+            <div class="book-actions">
+              <select data-change="book-status" data-id="${esc(book.id)}">
+                ${['reading', 'queued', 'finished'].map((s) => `<option value="${s}" ${book.status === s ? 'selected' : ''}>${s.toUpperCase()}</option>`).join('')}
+              </select>
+              <span class="book-pages">${ic('book-open', 10)} ${book.pagesRead}/${book.pageCount || '?'} PAGES</span>
+              <button class="btn btn--sm btn--icon" data-action="book-finish" data-id="${esc(book.id)}" title="Mark finished">${ic('check', 12)}</button>
+              <button class="btn btn--sm btn--icon" data-action="book-delete" data-id="${esc(book.id)}" title="Delete">${ic('trash-2', 12)}</button>
+            </div>
+          </div>
+        </article>`).join('') : '<div class="empty-state">Reading queue empty. That is suspicious.</div>'}
+    </div>`;
+}
+
+function dock(state, config) {
+  const chat = ctx.getChat();
+  const chatHtml = chat.length ? chat.map((msg) => `
+    <div class="chat-msg chat-msg--${esc(msg.kind || msg.role)}">
+      <strong>${ic(msg.kind === 'tool' ? 'wrench' : msg.kind === 'error' ? 'triangle-alert' : msg.role === 'user' ? 'user' : 'bot', 11)} ${esc(msg.kind === 'tool' ? 'TOOL OUTPUT' : msg.kind === 'error' ? 'ERROR' : msg.role === 'user' ? 'YOU' : 'COACH')}</strong>
+      <div>${esc(msg.content)}</div>
+    </div>`).join('') : '<div class="chat-empty">COACH ONLINE.<br>Ask for a plan, a reroute or a reality check.<br>Authority: FULL // Undo: ALWAYS</div>';
+
+  const aiView = `
+    <div class="chat-log scroll-y" id="desktop-chat-log">${chatHtml}</div>
+    <div class="quick-row">
+      <button class="btn" data-action="ai-quick" data-prompt="Plan my day around my current energy level. Be ruthless about priorities.">${ic('calendar-check', 11)} PLAN DAY</button>
+      <button class="btn" data-action="ai-quick" data-prompt="Reroute what is left today and tell me what got cut and why.">${ic('route', 11)} REROUTE</button>
+      <button class="btn" data-action="ai-quick" data-prompt="Audit my discipline standing. If leisure should be locked, lock it and add a recovery task.">${ic('shield-alert', 11)} AUDIT</button>
+      <button class="btn" data-action="clear-chat">${ic('eraser', 11)} CLEAR</button>
+    </div>
+    <form class="chat-form" data-form="chat">
+      <textarea name="message" data-draft="aiMessage" placeholder="Order the coach..." ${ctx.isBusy() ? 'disabled' : ''}></textarea>
+      <div class="row">
+        <span class="chat-hint">MAX 5 TOOL TURNS // UNDO ARMED</span>
+        <button class="btn btn--primary" type="submit" ${ctx.isBusy() ? 'disabled' : ''}>${ic('send', 12)} SEND</button>
+      </div>
+    </form>`;
+
+  const manualView = `
+    <div class="dock-manual scroll-y">
+      <form class="dock-form" data-form="dock-block">
+        <div class="dock-form__head">${ic('list-checks', 13)} QUICK BLOCK</div>
+        <input name="title" data-draft="dockBlock" placeholder="Block title" required>
+        <div class="form-row">
+          <div class="field"><label>Domain</label><select name="domain">${DOMAINS.map((d) => `<option value="${d}">${d}</option>`).join('')}</select></div>
+          <div class="field"><label>Energy</label><select name="energyWindow">${ENERGIES.map((e) => `<option value="${e}" ${e === config.currentEnergyLevel ? 'selected' : ''}>${e}</option>`).join('')}</select></div>
+        </div>
+        <button class="btn btn--primary btn--block" type="submit">${ic('plus', 12)} ADD BLOCK</button>
+      </form>
+      <form class="dock-form" data-form="dock-path">
+        <div class="dock-form__head">${ic('map', 13)} QUICK PATH</div>
+        <input name="title" data-draft="dockPath" placeholder="Roadmap title" required>
+        <div class="form-row"><div class="field"><label>Domain</label><select name="domain">${ROADMAP_DOMAINS.map((d) => `<option value="${d}">${d}</option>`).join('')}</select></div></div>
+        <button class="btn btn--primary btn--block" type="submit">${ic('plus', 12)} BUILD PATH</button>
+      </form>
+      <form class="dock-form" data-form="dock-lift">
+        <div class="dock-form__head">${ic('dumbbell', 13)} QUICK LIFT</div>
+        <input name="name" data-draft="dockLift" placeholder="Exercise name" required>
+        <input name="category" data-draft="dockLiftCat" placeholder="Category (e.g. biceps)">
+        <button class="btn btn--primary btn--block" type="submit">${ic('plus', 12)} ADD EXERCISE</button>
+      </form>
+      <form class="dock-form" data-form="dock-book">
+        <div class="dock-form__head">${ic('book-open', 13)} QUICK BOOK</div>
+        <input name="title" data-draft="dockBook" placeholder="Book title" required>
+        <button class="btn btn--primary btn--block" type="submit">${ic('plus', 12)} QUEUE BOOK</button>
+      </form>
+    </div>`;
+
+  const settings = `
+    <details class="dock-settings">
+      <summary>${ic('settings-2', 12)} AI SETTINGS / BYOK <span class="section-count">EXPAND</span></summary>
+      <div class="dock-settings__body">
+        <div class="grid-3">
+          <div class="field"><label>Provider</label><select data-change="ai-provider">
+            ${Object.entries({ pollinations: 'POLLINATIONS (FREE)', groq: 'GROQ', gemini: 'GEMINI', openrouter: 'OPENROUTER' }).map(([key, label]) => `<option value="${key}" ${config.provider === key ? 'selected' : ''}>${label}</option>`).join('')}
+          </select></div>
+          <div class="field"><label>Model</label><input data-draft="aiModel" placeholder="model id" value="${esc(config.models[config.provider] || '')}"></div>
+        </div>
+        <div class="field"><label>${PROVIDERS[config.provider]?.keyless ? 'API key — not needed for this provider' : 'BYOK API key (local only)'}</label><input type="password" data-draft="apiKey" placeholder="${PROVIDERS[config.provider]?.keyless ? 'no key required' : 'sk-...'}" value="${esc(config.apiKeys[config.provider] || '')}"></div>
+        <div class="field"><label>Google Books key (optional)</label><input type="password" data-draft="googleKey" value="${esc(config.googleBooksKey || '')}"></div>
+        <button class="btn btn--sm" data-action="ai-settings-save">${ic('save', 12)} SAVE AI SETTINGS</button>
+        <div class="chat-hint">${esc(PROVIDERS[config.provider]?.note || '')}</div>
+      </div>
+    </details>`;
+
+  return `
+  <aside class="ai-dock">
+    <div class="dock-head">
+      <h2>${ic(dockView === 'ai' ? 'bot' : 'pencil', 14)} ${dockView === 'ai' ? 'AI // TACTICAL COACH' : 'MANUAL // ENTRY'}</h2>
+      ${ctx.isBusy() ? chip('WORKING', 'chip--crimson') : chip('IDLE', 'chip--volt')}
+    </div>
+    <div class="dock-switch">
+      <button class="${dockView === 'ai' ? 'is-active' : ''}" data-action="dock-view" data-value="ai">${ic('bot', 11)} AI COACH</button>
+      <button class="${dockView === 'manual' ? 'is-active' : ''}" data-action="dock-view" data-value="manual">${ic('pencil', 11)} MANUAL ENTRY</button>
+    </div>
+    ${dockView === 'ai' ? aiView : manualView}
+    ${settings}
+  </aside>`;
+}
+
+function shell(state, config) {
+  return `<div class="deck">${topbar(state, config)}<div class="deck-grid">${rail(state, config)}${center(state, config)}${dock(state, config)}</div></div>`;
+}
+
+/* ------------------------------- charts ---------------------------------- */
+
+function drawCharts(state) {
+  charts.forEach((chart) => chart.destroy?.());
+  charts = [];
+  if (!window.Chart) return;
+
+  const ledger = state.discipline.ledger;
+  const days = Array.from({ length: 7 }, (_, i) => {
+    const date = new Date();
+    date.setDate(date.getDate() - (6 - i));
+    return date;
+  });
+  const deltas = days.map((day) => {
+    const key = day.toISOString().slice(0, 10);
+    return ledger.filter((item) => item.timestamp.slice(0, 10) === key)
+      .reduce((sum, item) => sum + item.delta, 0);
+  });
+  const labels = days.map((day) => day.toLocaleDateString(undefined, { weekday: 'short' }));
+
+  const momentum = document.getElementById('momentum-chart');
+  if (momentum) {
+    charts.push(new window.Chart(momentum, {
+      type: 'bar',
+      data: { labels, datasets: [{ label: 'Δ points', data: deltas, backgroundColor: '#0D0D0D', borderColor: '#0D0D0D', borderWidth: 2 }] },
+      options: {
+        responsive: true, maintainAspectRatio: false, animation: { duration: 280 },
+        plugins: { legend: { display: false } },
+        scales: { x: { grid: { display: false }, ticks: { font: { size: 8 } } }, y: { ticks: { font: { size: 8 } }, grid: { color: '#ddd' } } }
+      }
+    }));
+  }
+
+  const domains = ['academics', 'training', 'reading', 'career', 'growth', 'community'];
+  const counts = domains.map((domain) => state.blocks.filter((b) => b.domain === domain && b.status === 'completed').length);
+  const balance = document.getElementById('domain-chart');
+  if (balance) {
+    charts.push(new window.Chart(balance, {
+      type: 'radar',
+      data: {
+        labels: domains,
+        datasets: [{
+          label: 'Completed blocks', data: counts,
+          backgroundColor: 'rgba(216,255,62,.35)', borderColor: '#0D0D0D', borderWidth: 2,
+          pointBackgroundColor: '#0D0D0D', pointRadius: 3
+        }]
+      },
+      options: {
+        responsive: true, maintainAspectRatio: false, animation: { duration: 280 },
+        plugins: { legend: { display: false } },
+        scales: { r: { beginAtZero: true, ticks: { display: false, stepSize: 1 }, grid: { color: '#bbb' }, angleLines: { color: '#bbb' }, pointLabels: { font: { size: 8 } } } }
+      }
+    }));
+  }
+}
+
+/* ---------------------------- lifecycle --------------------------------- */
+
+export function mount(element, context) {
+  root = element;
+  ctx = context;
+  root.addEventListener('click', onClick);
+  root.addEventListener('change', onChange);
+  root.addEventListener('submit', onSubmit);
+}
+
+export function unmount() {
+  if (root) {
+    root.removeEventListener('click', onClick);
+    root.removeEventListener('change', onChange);
+    root.removeEventListener('submit', onSubmit);
+  }
+  charts.forEach((chart) => chart.destroy?.());
+  charts = [];
+  root = null;
+}
+
+export function render(state, config, context) {
+  if (!root) return;
+  if (context) ctx = context;
+  captureDrafts();
+  root.innerHTML = shell(state, config);
+  restoreDrafts();
+  drawCharts(state);
+  const log = document.getElementById('desktop-chat-log');
+  if (log) log.scrollTop = log.scrollHeight;
+  if (window.lucide?.createIcons) window.lucide.createIcons({ attrs: { 'stroke-width': 2.5 } });
+}
+
+/* ------------------------------ events ----------------------------------- */
+
+function onClick(event) {
+  const button = event.target.closest('[data-action]');
+  if (!button || !ctx) return;
+  const { action, id, value, milestone, prompt } = button.dataset;
+  event.preventDefault();
+
+  switch (action) {
+    case 'energy': ctx.setEnergy(value); break;
+    case 'ui-mode': ctx.cycleUiMode(); break;
+    case 'sound': ctx.toggleSound(); break;
+    case 'motion': ctx.toggleMotion(); break;
+    case 'export': ctx.exportBackup(); break;
+    case 'import': ctx.importBackup(); break;
+    case 'reroute': ctx.reroute(); break;
+    case 'undo': ctx.undo(); break;
+    case 'redo': ctx.redo(); break;
+    case 'domain-filter': activeDomain = value; ctx.refresh(); break;
+    case 'jump': {
+      const target = document.getElementById(button.dataset.jump);
+      const center = root.querySelector('.center');
+      if (target && center) {
+        const top = target.getBoundingClientRect().top - center.getBoundingClientRect().top + center.scrollTop - 8;
+        // Instant jump: reliable even when the tab is backgrounded (smooth
+        // scrolling relies on animation frames that hidden tabs do not run).
+        center.scrollTo({ top, behavior: 'auto' });
+      } else {
+        target?.scrollIntoView({ behavior: 'auto', block: 'start' });
+      }
+      break;
+    }
+    case 'lane-add': addEnergy = value; ctx.refresh(); break;
+    case 'category-filter': {
+      activeCategory = value;
+      const state = getState();
+      const chips = root.querySelector('#ws-training .category-chips');
+      const grid = root.querySelector('#ws-training .workout-grid');
+      if (chips && grid) {
+        chips.innerHTML = renderCategoryChips(state);
+        grid.innerHTML = renderWorkoutGrid(state);
+        if (window.lucide?.createIcons) window.lucide.createIcons({ attrs: { 'stroke-width': 2.5 } });
+      } else {
+        ctx.refresh();
+      }
+      break;
+    }
+    case 'block-complete': ctx.completeBlock(id); break;
+    case 'block-miss': ctx.missBlock(id); break;
+    case 'block-delete': ctx.deleteBlock(id); break;
+    case 'mission-next': ctx.nextMission(id); break;
+    case 'block-energy': ctx.updateBlock(id, { energyWindow: value }); break;
+    case 'milestone-toggle': ctx.toggleMilestone(id, milestone); break;
+    case 'roadmap-edit': editingRoadmap = id; ctx.refresh(); break;
+    case 'roadmap-edit-cancel': editingRoadmap = null; ctx.refresh(); break;
+    case 'milestone-delete': ctx.deleteMilestone(id, milestone); break;
+    case 'roadmap-delete': ctx.deleteRoadmap(id); break;
+    case 'workout-delete': ctx.deleteWorkout(id); break;
+    case 'book-delete': ctx.deleteBook(id); break;
+    case 'book-finish': ctx.updateBook(id, { status: 'finished', pagesRead: ctx.getBook(id)?.pageCount || 0 }); break;
+    case 'dock-view': dockView = value; ctx.refresh(); break;
+    case 'ai-send': ctx.sendAI(ctx.getDraft('aiMessage')); break;
+    case 'ai-quick': ctx.sendAI(prompt); break;
+    case 'clear-chat': ctx.clearChat(); break;
+    case 'ai-settings-save': saveAiSettings(); break;
+    default: break;
+  }
+}
+
+function onChange(event) {
+  const node = event.target;
+  if (!ctx) return;
+  if (node.dataset.change === 'book-status') ctx.updateBook(node.dataset.id, { status: node.value });
+  if (node.dataset.change === 'block-link') ctx.linkBlock(node.dataset.id, node.value || null);
+  if (node.dataset.change === 'ai-provider') {
+    const model = getConfig().models[node.value] || '';
+    const modelInput = root.querySelector('[data-draft="aiModel"]');
+    if (modelInput) modelInput.value = model;
+    saveConfig({ provider: node.value });
+  }
+}
+
+function onSubmit(event) {
+  if (!ctx) return;
+  const form = event.target.closest('form[data-form]');
+  if (!form) return;
+  event.preventDefault();
+  const data = new FormData(form);
+  const get = (key) => String(data.get(key) ?? '').trim();
+
+  switch (form.dataset.form) {
+    case 'add-block':
+      ctx.addBlock({
+        title: get('title'), domain: get('domain'), energyWindow: get('energyWindow'),
+        durationMinutes: Number(get('durationMinutes')) || 30,
+        disciplineWeight: Number(get('disciplineWeight')) || 0
+      });
+      drafts.blockTitle = '';
+      break;
+    case 'roadmap-edit': {
+      const original = ctx.getRoadmap(form.dataset.id);
+      if (original) {
+        const milestones = original.milestones.map((ms) => ({
+          ...ms,
+          title: String(data.get(`ms_${ms.id}`) ?? ms.title).trim() || ms.title,
+          completed: data.get(`done_${ms.id}`) === '1'
+        }));
+        const extra = String(data.get('newMilestone') ?? '').trim();
+        if (extra) milestones.push({ id: `ms_${Date.now().toString(36)}`, title: extra, dueDate: null, completed: false, estimatedBlocks: 2 });
+        ctx.updateRoadmap(original.id, {
+          title: String(data.get('title') ?? '').trim() || original.title,
+          deadline: String(data.get('deadline') ?? '') || null,
+          milestones
+        });
+      }
+      editingRoadmap = null;
+      break;
+    }
+    case 'roadmap-form':
+      ctx.addRoadmap({
+        title: get('title'), domain: get('domain'), deadline: get('deadline') || null,
+        milestones: get('milestones').split('\n').map((line) => line.trim()).filter(Boolean)
+      });
+      drafts.rmTitle = ''; drafts.rmMilestones = '';
+      break;
+    case 'workout-form':
+      ctx.addWorkout({
+        name: get('name'), category: get('category') || 'custom',
+        targetSets: Number(get('targetSets')) || 3, targetReps: get('targetReps') || '8-10',
+        currentWeightKg: Number(get('currentWeightKg')) || 0
+      });
+      drafts.woName = ''; drafts.woCategory = '';
+      break;
+    case 'log-set':
+      ctx.logSet(form.dataset.id, {
+        sets: Number(get('sets')) || 1, reps: Number(get('reps')) || 0,
+        weightKg: Number(get('weightKg')) || 0
+      });
+      break;
+    case 'book-form':
+      ctx.addBook({ title: get('title'), language: get('language') || undefined });
+      drafts.bookTitle = '';
+      break;
+    case 'dock-block':
+      ctx.addBlock({
+        title: get('title'), domain: get('domain'), energyWindow: get('energyWindow'),
+        durationMinutes: 30, disciplineWeight: 10
+      });
+      drafts.dockBlock = '';
+      break;
+    case 'dock-path':
+      ctx.addRoadmap({ title: get('title'), domain: get('domain'), deadline: null, milestones: [] });
+      drafts.dockPath = '';
+      break;
+    case 'dock-lift':
+      ctx.addWorkout({ name: get('name'), category: get('category') || 'custom', targetSets: 3, targetReps: '8-10', currentWeightKg: 0 });
+      drafts.dockLift = ''; drafts.dockLiftCat = '';
+      break;
+    case 'dock-book':
+      ctx.addBook({ title: get('title') });
+      drafts.dockBook = '';
+      break;
+    case 'chat': {
+      const message = get('message');
+      if (message) ctx.sendAI(message);
+      drafts.aiMessage = '';
+      break;
+    }
+    default: break;
+  }
+}
+
+function saveAiSettings() {
+  const provider = root.querySelector('[data-change="ai-provider"]')?.value || 'groq';
+  const model = root.querySelector('[data-draft="aiModel"]')?.value.trim();
+  const apiKey = root.querySelector('[data-draft="apiKey"]')?.value.trim();
+  const googleBooksKey = root.querySelector('[data-draft="googleKey"]')?.value.trim();
+  const config = getConfig();
+  saveConfig({
+    provider,
+    models: { ...config.models, [provider]: model || config.models[provider] },
+    apiKeys: { ...config.apiKeys, [provider]: apiKey },
+    googleBooksKey
+  });
+  ctx?.notify('AI SETTINGS SAVED LOCALLY', 'good');
+}

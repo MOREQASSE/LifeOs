@@ -1,0 +1,14 @@
+# Internal product specification — not part of the shipped application
+technical_architecture_product_specification_report.md
+
+# OS / editor noise
+.DS_Store
+Thumbs.db
+*.swp
+*.tmp
+.idea/
+.vscode/
+
+# Local dev servers and Python caches
+__pycache__/
+*.pyc
