@@ -49,6 +49,116 @@ const STATUS_META = {
 const sectionHead = (icon, text, trailing = '') =>
   `<div class="section-title with-icon">${ic(icon, 13)}<span>${esc(text)}</span>${trailing}</div>`;
 
+const BODY_LEVELS = [
+  { label: 'NONE', color: '#FF4D4D' },
+  { label: 'LIGHT', color: '#FF8A3D' },
+  { label: 'SOLID', color: '#FFD60A' },
+  { label: 'HEAVY', color: '#5BC8FF' },
+  { label: 'BEAST', color: '#22C55E' }
+];
+const BODY_PARTS = ['shoulders', 'chest', 'biceps', 'triceps', 'abs', 'back', 'legs', 'cardio'];
+
+function bodyPartStats(state) {
+  const since = Date.now() - 7 * 86400000;
+  const totals = {};
+  for (const workout of state.workouts) {
+    const category = String(workout.category || '').toLowerCase();
+    if (!totals[category]) totals[category] = { sets: 0, last: null };
+    const history = workout.history || [];
+    for (const entry of history) {
+      if (new Date(entry.date).getTime() >= since) totals[category].sets += Number(entry.sets) || 0;
+    }
+    if (workout.lastPerformed && (!totals[category].last || workout.lastPerformed > totals[category].last)) {
+      totals[category].last = workout.lastPerformed;
+    }
+  }
+  const result = {};
+  for (const part of BODY_PARTS) {
+    const data = totals[part] || { sets: 0, last: null };
+    const sets = data.sets;
+    const level = sets <= 0 ? 0 : sets < 5 ? 1 : sets < 10 ? 2 : sets < 20 ? 3 : 4;
+    result[part] = { sets, last: data.last, level, ...BODY_LEVELS[level] };
+  }
+  return result;
+}
+
+function bodyShape(part, tag, attrs, stats) {
+  const stat = stats[part];
+  return `<${tag} class="body-part" data-action="category-filter" data-value="${part}" style="--part-color:${stat.color}" ${attrs}>
+    <title>${part.toUpperCase()} // ${stat.label} // ${stat.sets} SETS / 7D // LAST ${stat.last || 'NEVER'}</title>
+  </${tag}>`;
+}
+
+function bodyGroup(part, inner, stats) {
+  const stat = stats[part];
+  return `<g class="body-part-group" data-action="category-filter" data-value="${part}" style="--part-color:${stat.color}">
+    <title>${part.toUpperCase()} // ${stat.label} // ${stat.sets} SETS / 7D // LAST ${stat.last || 'NEVER'}</title>
+    ${inner}
+  </g>`;
+}
+
+function renderBodyMap(state) {
+  const stats = bodyPartStats(state);
+  const total = BODY_PARTS.reduce((sum, part) => sum + stats[part].sets, 0);
+  return `
+    ${sectionHead('person-standing', 'Training body map', `<span class="section-count">${total} SETS / 7D</span>`)}
+    <div class="body-map">
+      <svg viewBox="0 0 100 180" role="img" aria-label="Training progress by body part">
+        ${bodyGroup('back', `
+          <path class="body-part" d="M28 30 C36 23 64 23 72 30 L74 88 C70 96 30 96 26 88 Z" />
+          <path class="body-detail" d="M30 42 Q50 35 70 42 M29 74 Q50 82 71 74" />
+        `, stats)}
+        <g class="body-base" pointer-events="none">
+          <ellipse cx="50" cy="11" rx="8.5" ry="10" />
+          <path d="M44 18 Q50 21 56 18 L57 30 Q50 34 43 30 Z" />
+          <path d="M31 28 C22 29 17 37 18 46 C19 55 20 66 20 78 C20 89 21 98 23 103 C25 106 29 104 30 99 L31 76 L36 97 L37 122 C37 134 38 150 38 162 C38 168 42 170 45 165 L48 130 L52 130 L55 165 C58 170 62 168 62 162 C62 150 63 134 63 122 L64 97 L69 76 L70 99 C71 104 75 106 77 103 C79 98 80 89 80 78 C80 66 81 55 82 46 C83 37 78 29 69 28 Q50 24 31 28 Z" />
+        </g>
+        ${bodyGroup('shoulders', `
+          <path class="body-part" d="M28 29 C20 30 15 38 17 46 C19 52 26 51 31 45 C34 40 34 32 28 29 Z" />
+          <path class="body-part" d="M72 29 C80 30 85 38 83 46 C81 52 74 51 69 45 C66 40 66 32 72 29 Z" />
+          <path class="body-detail" d="M20 42 Q24 37 30 35 M80 42 Q76 37 70 35" />
+        `, stats)}
+        ${bodyGroup('biceps', `
+          <path class="body-part" d="M18 44 C14 51 14 62 17 70 C20 76 26 73 27 66 C28 57 27 48 25 43 Z" />
+          <path class="body-part" d="M82 44 C86 51 86 62 83 70 C80 76 74 73 73 66 C72 57 73 48 75 43 Z" />
+          <path class="body-part" d="M17 70 C16 79 17 90 19 98 C21 103 26 101 27 95 C28 86 27 76 26 70 Z" />
+          <path class="body-part" d="M83 70 C84 79 83 90 81 98 C79 103 74 101 73 95 C72 86 73 76 74 70 Z" />
+          <path class="body-detail" d="M20 48 Q17 58 21 67 M80 48 Q83 58 79 67" />
+        `, stats)}
+        ${bodyGroup('triceps', `
+          <path class="body-part" d="M26 44 C23 51 23 61 25 68 C27 71 29 68 29 63 C28 55 29 48 30 44 Z" />
+          <path class="body-part" d="M74 44 C77 51 77 61 75 68 C73 71 71 68 71 63 C72 55 71 48 70 44 Z" />
+        `, stats)}
+        ${bodyGroup('chest', `
+          <path class="body-part" d="M34 36 C39 32 47 34 49 39 L49 54 C44 58 37 57 33 52 C30 47 30 40 34 36 Z" />
+          <path class="body-part" d="M66 36 C61 32 53 34 51 39 L51 54 C56 58 63 57 67 52 C70 47 70 40 66 36 Z" />
+          <path class="body-detail" d="M34 50 Q42 56 49 52 M51 52 Q58 56 66 50 M50 38 V55" />
+        `, stats)}
+        ${bodyGroup('cardio', `
+          <path class="body-part" d="M44 55 C41 50 35 52 35 58 C35 64 44 70 44 70 C44 70 53 64 53 58 C53 52 47 50 44 55 Z" />
+          <path class="body-detail" d="M38 57 Q41 55 43 58" />
+        `, stats)}
+        ${bodyGroup('abs', `
+          <path class="body-part" d="M35 59 Q50 55 65 59 L61 88 Q50 94 39 88 Z" />
+          <path class="body-detail" d="M50 58 V91 M41 69 Q50 72 59 69 M41 79 Q50 82 59 79 M36 62 Q38 73 41 86 M64 62 Q62 73 59 86" />
+        `, stats)}
+        ${bodyGroup('legs', `
+          <path class="body-part" d="M38 92 C36 103 36 115 38 126 C40 130 45 130 47 126 C48 115 48 103 48 92 Z" />
+          <path class="body-part" d="M52 92 C52 103 52 115 53 126 C55 130 60 130 62 126 C64 115 64 103 62 92 Z" />
+          <path class="body-part" d="M39 128 C38 140 38 152 38 162 C38 167 42 168 44 164 C46 152 46 140 46 128 Z" />
+          <path class="body-part" d="M54 128 C54 140 54 152 56 164 C58 168 62 167 62 162 C62 152 62 140 61 128 Z" />
+          <path class="body-part" d="M37 163 Q38 169 44 169 Q47 168 46 164 Z" />
+          <path class="body-part" d="M54 164 Q53 168 56 169 Q62 169 63 163 Z" />
+          <path class="body-detail" d="M39 111 Q43 114 47 111 M53 111 Q57 114 61 111 M40 143 Q42 146 45 143 M55 143 Q58 146 61 143" />
+        `, stats)}
+      </svg>
+      <div class="body-legend">
+        ${BODY_LEVELS.map((level) => `<span style="background:${level.color}">${level.label}</span>`).join('')}
+      </div>
+      <div class="body-hint">TAP A BODY PART TO FILTER THE SPLIT MATRIX</div>
+    </div>`;
+}
+
 /** Pollinations stays free-text; every other provider gets a validated dropdown. */
 function modelField(provider, current, draftKey) {
   if (provider === 'pollinations') {
@@ -248,6 +358,8 @@ function rail(state, config) {
         ${jump('ws-books', 'book-open', 'BOOKS', `${readingCount} open`)}
       </div>
     </section>
+
+    <section class="card" data-region="rail-bodymap">${renderBodyMap(state)}</section>
 
     <section class="card discipline-card ${d.leisureLocked ? 'card--crimson' : ''}" data-lockout data-region="rail-discipline">
       <div class="score-hero">
@@ -496,6 +608,26 @@ function renderRoadmaps(state) {
     </div>`;
 }
 
+function categorySelect(state, draftKey) {
+  const categories = [...new Set(state.workouts.map((workout) => workout.category))]
+    .filter(Boolean)
+    .sort((a, b) => String(a).localeCompare(String(b)));
+  return `<select name="category" data-draft="${draftKey}" data-change="wo-category">
+    ${categories.map((category) => `<option value="${esc(category)}">${esc(String(category).toUpperCase())}</option>`).join('')}
+    <option value="__new__">＋ ADD NEW CATEGORY</option>
+  </select>`;
+}
+
+function newCategoryField(draftKey) {
+  return `<div class="field wo-new-category" hidden><label>New category</label><input name="newCategory" data-draft="${draftKey}" placeholder="e.g. forearms"></div>`;
+}
+
+function resolveCategory(data) {
+  const selected = String(data.get('category') || '').trim();
+  if (selected && selected !== '__new__') return selected;
+  return String(data.get('newCategory') || '').trim() || 'custom';
+}
+
 function renderCategoryChips(state) {
   const categories = ['all', ...new Set(state.workouts.map((w) => w.category))];
   return categories.map((category) => `<button class="category-chip ${activeCategory === category ? 'is-active' : ''}" data-action="category-filter" data-value="${esc(category)}">${ic(category === 'all' ? 'layout-grid' : 'dumbbell', 11)} ${esc(category.toUpperCase())}</button>`).join('');
@@ -524,7 +656,8 @@ function renderTraining(state) {
     <div class="category-chips">${renderCategoryChips(state)}</div>
     <form class="form-row" data-form="workout-form" style="margin-bottom:12px">
       <div class="field"><label>Exercise</label><input name="name" data-draft="woName" placeholder="e.g. Incline dumbbell press" required></div>
-      <div class="field"><label>Category</label><input name="category" data-draft="woCategory" placeholder="chest / custom"></div>
+      <div class="field"><label>Category</label>${categorySelect(state, 'woCategory')}</div>
+      ${newCategoryField('woNewCategory')}
       <div class="field"><label>Sets</label><input name="targetSets" type="number" value="3"></div>
       <div class="field"><label>Reps</label><input name="targetReps" value="8-10"></div>
       <div class="field"><label>Weight kg</label><input name="currentWeightKg" type="number" step="0.5" value="0"></div>
@@ -606,7 +739,8 @@ function dock(state, config) {
       <form class="dock-form" data-form="dock-lift">
         <div class="dock-form__head">${ic('dumbbell', 13)} QUICK LIFT</div>
         <input name="name" data-draft="dockLift" placeholder="Exercise name" required>
-        <input name="category" data-draft="dockLiftCat" placeholder="Category (e.g. biceps)">
+        ${categorySelect(state, 'dockLiftCat')}
+        ${newCategoryField('dockLiftNewCat')}
         <button class="btn btn--primary btn--block" type="submit">${ic('plus', 12)} ADD EXERCISE</button>
       </form>
       <form class="dock-form" data-form="dock-book">
@@ -856,6 +990,10 @@ function onChange(event) {
   if (!ctx) return;
   if (node.dataset.change === 'book-status') ctx.updateBook(node.dataset.id, { status: node.value });
   if (node.dataset.change === 'block-link') ctx.linkBlock(node.dataset.id, node.value || null);
+  if (node.dataset.change === 'wo-category') {
+    const wrap = node.closest('form')?.querySelector('.wo-new-category');
+    if (wrap) wrap.hidden = node.value !== '__new__';
+  }
   if (node.dataset.change === 'ai-provider') {
     saveConfig({ provider: node.value });
     if (node.value === 'openrouter') refreshModelOptions('openrouter', 'aiModel');
@@ -907,11 +1045,11 @@ function onSubmit(event) {
       break;
     case 'workout-form':
       ctx.addWorkout({
-        name: get('name'), category: get('category') || 'custom',
+        name: get('name'), category: resolveCategory(data),
         targetSets: Number(get('targetSets')) || 3, targetReps: get('targetReps') || '8-10',
         currentWeightKg: Number(get('currentWeightKg')) || 0
       });
-      drafts.woName = ''; drafts.woCategory = '';
+      drafts.woName = ''; drafts.woCategory = ''; drafts.woNewCategory = '';
       break;
     case 'log-set':
       ctx.logSet(form.dataset.id, {
@@ -935,8 +1073,8 @@ function onSubmit(event) {
       drafts.dockPath = '';
       break;
     case 'dock-lift':
-      ctx.addWorkout({ name: get('name'), category: get('category') || 'custom', targetSets: 3, targetReps: '8-10', currentWeightKg: 0 });
-      drafts.dockLift = ''; drafts.dockLiftCat = '';
+      ctx.addWorkout({ name: get('name'), category: resolveCategory(data), targetSets: 3, targetReps: '8-10', currentWeightKg: 0 });
+      drafts.dockLift = ''; drafts.dockLiftCat = ''; drafts.dockLiftNewCat = '';
       break;
     case 'dock-book':
       ctx.addBook({ title: get('title') });

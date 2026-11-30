@@ -187,6 +187,8 @@ a { color: inherit; }
 
 .form-row { display: flex; gap: 8px; align-items: end; flex-wrap: wrap; }
 .form-row > .field { flex: 1 1 120px; }
+.wo-new-category { flex: 1 1 160px; }
+.wo-new-category[hidden] { display: none; }
 
 .progress { height: 12px; border: var(--border-thin); background: var(--bg-panel); overflow: hidden; }
 .progress > span { display: block; height: 100%; background: var(--accent-volt); border-right: var(--border-thin); transition: width .25s ease; }

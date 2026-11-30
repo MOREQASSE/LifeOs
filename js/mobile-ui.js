@@ -54,6 +54,26 @@ function modelField(provider, current, draftKey) {
   </select>`;
 }
 
+function categorySelect(state, draftKey) {
+  const categories = [...new Set(state.workouts.map((workout) => workout.category))]
+    .filter(Boolean)
+    .sort((a, b) => String(a).localeCompare(String(b)));
+  return `<select class="m-select" name="category" data-draft="${draftKey}" data-change="wo-category">
+    ${categories.map((category) => `<option value="${esc(category)}">${esc(String(category).toUpperCase())}</option>`).join('')}
+    <option value="__new__">＋ ADD NEW CATEGORY</option>
+  </select>`;
+}
+
+function newCategoryField(draftKey) {
+  return `<div class="m-field wo-new-category" hidden><label>New category</label><input class="m-input" name="newCategory" data-draft="${draftKey}" placeholder="e.g. forearms"></div>`;
+}
+
+function resolveCategory(data) {
+  const selected = String(data.get('category') || '').trim();
+  if (selected && selected !== '__new__') return selected;
+  return String(data.get('newCategory') || '').trim() || 'custom';
+}
+
 function setSettingsFeedback(message, kind) {
   const status = root?.querySelector('[data-settings-status]');
   if (!status) return;
@@ -390,7 +410,8 @@ function gymPanel(state) {
         <div class="m-section-title">Add exercise</div>
         <div class="m-field"><label>Name</label><input class="m-input" name="name" data-draft="mWoName" placeholder="e.g. Lat pulldown" required></div>
         <div class="m-form-row">
-          <div class="m-field"><label>Category</label><input class="m-input" name="category" data-draft="mWoCategory" placeholder="biceps / custom"></div>
+          <div class="m-field"><label>Category</label>${categorySelect(state, 'mWoCategory')}</div>
+          ${newCategoryField('mWoNewCategory')}
           <div class="m-field"><label>Sets × Reps</label><input class="m-input" name="targetReps" value="8-10"></div>
         </div>
         <button class="tap-btn m-submit" type="submit">+ ADD EXERCISE</button>
@@ -481,7 +502,8 @@ function aiSheet(state, config) {
       <form class="manual-form" data-form="m-quick-lift">
         <div class="manual-form__head">${ic('dumbbell', 13)} QUICK LIFT</div>
         <input class="m-input" name="name" data-draft="mQuickLift" placeholder="Exercise name" required>
-        <input class="m-input" name="category" data-draft="mQuickLiftCat" placeholder="Category (e.g. chest)">
+        ${categorySelect(state, 'mQuickLiftCat')}
+        ${newCategoryField('mQuickLiftNewCat')}
         <button class="tap-btn" type="submit">${ic('plus', 13)} ADD EXERCISE</button>
       </form>
       <form class="manual-form" data-form="m-quick-book">
@@ -641,6 +663,10 @@ function onChange(event) {
   const node = event.target;
   if (!ctx) return;
   if (node.dataset.change === 'book-status') ctx.updateBook(node.dataset.id, { status: node.value });
+  if (node.dataset.change === 'wo-category') {
+    const wrap = node.closest('form')?.querySelector('.wo-new-category');
+    if (wrap) wrap.hidden = node.value !== '__new__';
+  }
   if (node.dataset.change === 'ai-provider') {
     saveConfig({ provider: node.value });
     if (node.value === 'openrouter') refreshModelOptions('openrouter', 'mModel');
@@ -692,10 +718,10 @@ function onSubmit(event) {
       break;
     case 'workout-form':
       ctx.addWorkout({
-        name: get('name'), category: get('category') || 'custom',
+        name: get('name'), category: resolveCategory(data),
         targetSets: 3, targetReps: get('targetReps') || '8-10', currentWeightKg: 0
       });
-      drafts.mWoName = ''; drafts.mWoCategory = '';
+      drafts.mWoName = ''; drafts.mWoCategory = ''; drafts.mWoNewCategory = '';
       break;
     case 'book-form':
       ctx.addBook({ title: get('title') });
@@ -716,10 +742,10 @@ function onSubmit(event) {
       break;
     case 'm-quick-lift':
       ctx.addWorkout({
-        name: get('name'), category: get('category') || 'custom',
+        name: get('name'), category: resolveCategory(data),
         targetSets: 3, targetReps: '8-10', currentWeightKg: 0
       });
-      drafts.mQuickLift = ''; drafts.mQuickLiftCat = '';
+      drafts.mQuickLift = ''; drafts.mQuickLiftCat = ''; drafts.mQuickLiftNewCat = '';
       break;
     case 'm-quick-book':
       ctx.addBook({ title: get('title') });
