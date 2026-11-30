@@ -7,6 +7,7 @@ import {
   getState, getConfig, saveConfig, todayStr, PROVIDERS,
   PROVIDER_MODELS, fetchProviderModels
 } from './store.js';
+import { testProviderConnection } from './ai-adapter.js';
 
 const ENERGIES = ['peak', 'steady', 'low'];
 const DOMAINS = ['academics', 'training', 'reading', 'career', 'growth', 'community', 'leisure'];
@@ -51,6 +52,24 @@ function modelField(provider, current, draftKey) {
     ${!known && current ? `<option value="${esc(current)}">${esc(current)} (current / custom)</option>` : ''}
     ${options.map((model) => `<option value="${esc(model.id)}" ${model.id === current ? 'selected' : ''}>${esc(model.label)}</option>`).join('')}
   </select>`;
+}
+
+function setSettingsFeedback(message, kind) {
+  const status = root?.querySelector('[data-settings-status]');
+  if (!status) return;
+  status.className = `settings-status settings-status--${kind}`;
+  status.textContent = message;
+}
+
+function currentAiSettings() {
+  const provider = root?.querySelector('[data-change="ai-provider"]')?.value || 'groq';
+  const field = root?.querySelector('[data-model-select="mModel"]') || root?.querySelector('[data-draft="mModel"]');
+  return {
+    provider,
+    model: field?.value.trim() || '',
+    apiKey: root?.querySelector('[data-draft="mApiKey"]')?.value.trim() || '',
+    googleBooksKey: root?.querySelector('[data-draft="mGoogleKey"]')?.value.trim() || ''
+  };
 }
 
 async function refreshModelOptions(provider, draftKey) {
@@ -424,7 +443,7 @@ function aiSheet(state, config) {
       <button class="tap-btn" type="submit" ${ctx.isBusy() ? 'disabled' : ''}>${ic('send', 14)}</button>
     </form>
     <details class="sheet-settings" data-details="mobile-settings">
-      <summary>${ic('settings-2', 12)} AI SETTINGS / BYOK <span class="section-count">EXPAND</span></summary>
+      <summary>${ic('settings-2', 12)} AI SETTINGS / BYOK <span class="section-count">EXPAND / COLLAPSE</span><span class="summary-arrow">▾</span></summary>
       <div class="sheet-settings__body">
         <div class="m-field"><label>Provider</label><select class="m-select" data-change="ai-provider">
           ${[['pollinations', 'POLLINATIONS (FREE)'], ['groq', 'GROQ'], ['gemini', 'GEMINI'], ['openrouter', 'OPENROUTER']].map(([key, label]) => `<option value="${key}" ${config.provider === key ? 'selected' : ''}>${label}</option>`).join('')}
@@ -435,7 +454,9 @@ function aiSheet(state, config) {
         <div class="m-field span-2"><label>BYOK API key</label><input class="m-input" type="password" data-draft="mApiKey" value="${esc(config.apiKeys[config.provider] || '')}"></div>
         <div class="m-field span-2"><label>Google Books key (optional)</label><input class="m-input" type="password" data-draft="mGoogleKey" value="${esc(config.googleBooksKey || '')}"></div>
         <button class="tap-btn tap-btn--mini" data-action="ai-settings-save">${ic('save', 11)} SAVE KEY</button>
+        <button class="tap-btn tap-btn--mini" data-action="test-ai">${ic('plug-zap', 11)} TEST</button>
         <button class="tap-btn tap-btn--mini" data-action="clear-chat">${ic('eraser', 11)} CLEAR CHAT</button>
+        <div class="settings-status span-2" data-settings-status>${PROVIDERS[config.provider]?.keyless ? 'READY // NO KEY REQUIRED FOR THIS PROVIDER' : 'READY // ADD YOUR BYOK KEY, THEN TEST'}</div>
         <div class="panel-sub span-2">${esc(PROVIDERS[config.provider]?.note || '')}</div>
       </div>
     </details>`;
@@ -610,6 +631,7 @@ function onClick(event) {
     case 'ai-quick': ctx.sendAI(prompt); break;
     case 'clear-chat': ctx.clearChat(); break;
     case 'refresh-models': refreshModelOptions('openrouter', 'mModel'); break;
+    case 'test-ai': testAiSettings(); break;
     case 'ai-settings-save': saveAiSettings(); break;
     default: break;
   }
@@ -713,18 +735,46 @@ function onSubmit(event) {
   }
 }
 
+async function testAiSettings() {
+  const settings = currentAiSettings();
+  if (!settings.model) { setSettingsFeedback('ERROR // PICK A MODEL FIRST', 'bad'); return; }
+  if (!PROVIDERS[settings.provider]?.keyless && !settings.apiKey) {
+    setSettingsFeedback(`ERROR // ADD A KEY FOR ${settings.provider.toUpperCase()}`, 'bad');
+    return;
+  }
+  const button = root.querySelector('[data-action="test-ai"]');
+  if (button) button.disabled = true;
+  setSettingsFeedback(`TESTING // ${settings.provider.toUpperCase()} / ${settings.model}...`, 'busy');
+  try {
+    const result = await testProviderConnection({
+      provider: settings.provider,
+      apiKey: settings.apiKey,
+      model: settings.model
+    });
+    setSettingsFeedback(`CONNECTED // ${settings.provider.toUpperCase()} // ${result.ms}ms${result.reply ? ` // "${result.reply}"` : ''}`, 'ok');
+    ctx?.notify('AI CONNECTION VERIFIED', 'good');
+  } catch (error) {
+    setSettingsFeedback(`FAILED // ${error.message || String(error)}`, 'bad');
+    ctx?.notify('AI TEST FAILED // SEE SETTINGS', 'bad');
+  } finally {
+    if (button) button.disabled = false;
+  }
+}
+
 function saveAiSettings() {
-  const provider = root.querySelector('[data-change="ai-provider"]')?.value || 'groq';
-  const modelFieldEl = root.querySelector('[data-model-select="mModel"]') || root.querySelector('[data-draft="mModel"]');
-  const model = modelFieldEl?.value.trim();
-  const apiKey = root.querySelector('[data-draft="mApiKey"]')?.value.trim();
-  const googleBooksKey = root.querySelector('[data-draft="mGoogleKey"]')?.value.trim();
+  const { provider, model, apiKey, googleBooksKey } = currentAiSettings();
+  if (!model) { setSettingsFeedback('ERROR // PICK A MODEL BEFORE SAVING', 'bad'); return; }
+  if (!PROVIDERS[provider]?.keyless && !apiKey) {
+    setSettingsFeedback(`ERROR // ${provider.toUpperCase()} NEEDS AN API KEY`, 'bad');
+    return;
+  }
   const config = getConfig();
   saveConfig({
     provider,
-    models: { ...config.models, [provider]: model || config.models[provider] },
+    models: { ...config.models, [provider]: model },
     apiKeys: { ...config.apiKeys, [provider]: apiKey },
     googleBooksKey
   });
+  setSettingsFeedback('SAVED ON THIS DEVICE // KEYS NEVER LEAVE YOUR BROWSER', 'ok');
   ctx?.notify('KEY SAVED ON THIS DEVICE', 'good');
 }

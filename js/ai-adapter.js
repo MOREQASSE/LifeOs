@@ -60,7 +60,7 @@ ACTIVE ROADMAPS: ${roadmaps}
 
 /* --------------------------- provider adapters ---------------------------- */
 
-async function openAITurn({ provider, apiKey, model, messages, tools, onWait }) {
+async function openAITurn({ provider, apiKey, model, messages, tools, onWait, noRetry }) {
   const headers = { 'Content-Type': 'application/json' };
   // Pollinations' classic text endpoint is anonymous — sending a Bearer header
   // would be ignored at best and rejected at worst.
@@ -89,7 +89,7 @@ async function openAITurn({ provider, apiKey, model, messages, tools, onWait }) 
   for (let attempt = 0; ; attempt += 1) {
     response = await fetch(PROVIDERS[provider].endpoint, requestOptions);
     const throttled = provider === 'pollinations' && (response.status === 402 || response.status === 429);
-    if (!throttled || attempt >= 2) break;
+    if (!throttled || noRetry || attempt >= 2) break;
     const retry = Number(response.headers.get('Retry-After')) || 45;
     if (retry > 90) break;
     if (typeof onWait === 'function') onWait(retry);
@@ -184,21 +184,24 @@ function toGeminiContents(messages) {
 async function geminiTurn({ apiKey, model, messages, tools }) {
   const systemText = messages.filter((m) => m.role === 'system').map((m) => m.content).join('\n');
   const url = `${PROVIDERS.gemini.endpoint}/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+  const body = {
+    contents: toGeminiContents(messages),
+    systemInstruction: { parts: [{ text: systemText }] },
+    generationConfig: { temperature: 0.6, maxOutputTokens: 1400 }
+  };
+  if (tools && tools.length) {
+    body.tools = [{
+      functionDeclarations: tools.map((tool) => ({
+        name: tool.function.name,
+        description: tool.function.description,
+        parameters: sanitizeGeminiSchema(tool.function.parameters)
+      }))
+    }];
+  }
   const response = await fetch(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      contents: toGeminiContents(messages),
-      systemInstruction: { parts: [{ text: systemText }] },
-      tools: [{
-        functionDeclarations: tools.map((tool) => ({
-          name: tool.function.name,
-          description: tool.function.description,
-          parameters: sanitizeGeminiSchema(tool.function.parameters)
-        }))
-      }],
-      generationConfig: { temperature: 0.6, maxOutputTokens: 1400 }
-    })
+    body: JSON.stringify(body)
   });
 
   if (!response.ok) {
@@ -220,16 +223,31 @@ async function geminiTurn({ apiKey, model, messages, tools }) {
 }
 
 /** Single normalized turn. Signature matches the specification. */
-export async function runAgentTurn({ provider = 'pollinations', apiKey, model, messages, tools = TOOL_DEFINITIONS, onWait }) {
+export async function runAgentTurn({ provider = 'pollinations', apiKey, model, messages, tools = TOOL_DEFINITIONS, onWait, noRetry }) {
   if (!PROVIDERS[provider]) throw new Error(`Unsupported provider: ${provider}`);
   const keyless = Boolean(PROVIDERS[provider].keyless);
   if (!keyless && !apiKey) throw new Error(`No API key configured for ${provider.toUpperCase()}.`);
   if (!model) throw new Error('No model configured.');
   if (provider === 'gemini') return geminiTurn({ apiKey, model, messages, tools });
   if (provider === 'pollinations' || provider === 'groq' || provider === 'openrouter') {
-    return openAITurn({ provider, apiKey, model, messages, tools, onWait });
+    return openAITurn({ provider, apiKey, model, messages, tools, onWait, noRetry });
   }
   throw new Error(`Unsupported provider: ${provider}`);
+}
+
+/** Lightweight BYOK validation — one tiny call, no tools, no state mutation. */
+export async function testProviderConnection({ provider, apiKey, model }) {
+  const started = performance.now();
+  const messages = [
+    { role: 'system', content: 'Reply with exactly OK and nothing else.' },
+    { role: 'user', content: 'Connection test.' }
+  ];
+  const result = await runAgentTurn({ provider, apiKey, model, messages, tools: [], noRetry: true });
+  return {
+    ok: true,
+    ms: Math.round(performance.now() - started),
+    reply: (result.content || '').trim().slice(0, 80)
+  };
 }
 
 /* ------------------------------- agent loop ------------------------------- */

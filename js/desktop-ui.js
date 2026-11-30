@@ -7,6 +7,7 @@ import {
   getState, getConfig, saveConfig, todayStr, PROVIDERS,
   PROVIDER_MODELS, fetchProviderModels
 } from './store.js';
+import { testProviderConnection } from './ai-adapter.js';
 
 const ENERGIES = ['peak', 'steady', 'low'];
 const DOMAINS = ['academics', 'training', 'reading', 'career', 'growth', 'community', 'leisure'];
@@ -107,6 +108,24 @@ function patchRegions(rootElement, html) {
   rootElement.querySelectorAll('details[data-details]').forEach((node) => {
     if (detailsState.has(node.dataset.details)) node.open = detailsState.get(node.dataset.details);
   });
+}
+
+function setSettingsFeedback(message, kind) {
+  const status = root?.querySelector('[data-settings-status]');
+  if (!status) return;
+  status.className = `settings-status settings-status--${kind}`;
+  status.textContent = message;
+}
+
+function currentAiSettings() {
+  const provider = root?.querySelector('[data-change="ai-provider"]')?.value || 'groq';
+  const field = root?.querySelector('[data-model-select="aiModel"]') || root?.querySelector('[data-draft="aiModel"]');
+  return {
+    provider,
+    model: field?.value.trim() || '',
+    apiKey: root?.querySelector('[data-draft="apiKey"]')?.value.trim() || '',
+    googleBooksKey: root?.querySelector('[data-draft="googleKey"]')?.value.trim() || ''
+  };
 }
 
 async function refreshModelOptions(provider, draftKey) {
@@ -599,7 +618,7 @@ function dock(state, config) {
 
   const settings = `
     <details class="dock-settings" data-region="dock-settings" data-details="ai-settings">
-      <summary>${ic('settings-2', 12)} AI SETTINGS / BYOK <span class="section-count">EXPAND</span></summary>
+      <summary>${ic('settings-2', 12)} AI SETTINGS / BYOK <span class="section-count">EXPAND / COLLAPSE</span><span class="summary-arrow">▾</span></summary>
       <div class="dock-settings__body">
         <div class="grid-3">
           <div class="field"><label>Provider</label><select data-change="ai-provider">
@@ -611,7 +630,11 @@ function dock(state, config) {
         </div>
         <div class="field"><label>${PROVIDERS[config.provider]?.keyless ? 'API key — not needed for this provider' : 'BYOK API key (local only)'}</label><input type="password" data-draft="apiKey" placeholder="${PROVIDERS[config.provider]?.keyless ? 'no key required' : 'sk-...'}" value="${esc(config.apiKeys[config.provider] || '')}"></div>
         <div class="field"><label>Google Books key (optional)</label><input type="password" data-draft="googleKey" value="${esc(config.googleBooksKey || '')}"></div>
-        <button class="btn btn--sm" data-action="ai-settings-save">${ic('save', 12)} SAVE AI SETTINGS</button>
+        <div class="row">
+          <button class="btn btn--sm" data-action="ai-settings-save">${ic('save', 12)} SAVE AI SETTINGS</button>
+          <button class="btn btn--sm" data-action="test-ai">${ic('plug-zap', 12)} TEST CONNECTION</button>
+        </div>
+        <div class="settings-status" data-settings-status>${PROVIDERS[config.provider]?.keyless ? 'READY // NO KEY REQUIRED FOR THIS PROVIDER' : 'READY // ADD YOUR BYOK KEY, THEN TEST'}</div>
         <div class="chat-hint">${esc(PROVIDERS[config.provider]?.note || '')}</div>
       </div>
     </details>`;
@@ -822,6 +845,7 @@ function onClick(event) {
     case 'ai-quick': ctx.sendAI(prompt); break;
     case 'clear-chat': ctx.clearChat(); break;
     case 'refresh-models': refreshModelOptions('openrouter', 'aiModel'); break;
+    case 'test-ai': testAiSettings(); break;
     case 'ai-settings-save': saveAiSettings(); break;
     default: break;
   }
@@ -928,18 +952,46 @@ function onSubmit(event) {
   }
 }
 
+async function testAiSettings() {
+  const settings = currentAiSettings();
+  if (!settings.model) { setSettingsFeedback('ERROR // PICK A MODEL FIRST', 'bad'); return; }
+  if (!PROVIDERS[settings.provider]?.keyless && !settings.apiKey) {
+    setSettingsFeedback(`ERROR // ADD A KEY FOR ${settings.provider.toUpperCase()}`, 'bad');
+    return;
+  }
+  const button = root.querySelector('[data-action="test-ai"]');
+  if (button) button.disabled = true;
+  setSettingsFeedback(`TESTING // ${settings.provider.toUpperCase()} / ${settings.model}...`, 'busy');
+  try {
+    const result = await testProviderConnection({
+      provider: settings.provider,
+      apiKey: settings.apiKey,
+      model: settings.model
+    });
+    setSettingsFeedback(`CONNECTED // ${settings.provider.toUpperCase()} // ${settings.model} // ${result.ms}ms${result.reply ? ` // "${result.reply}"` : ''}`, 'ok');
+    ctx?.notify('AI CONNECTION VERIFIED', 'good');
+  } catch (error) {
+    setSettingsFeedback(`FAILED // ${error.message || String(error)}`, 'bad');
+    ctx?.notify('AI TEST FAILED // SEE SETTINGS', 'bad');
+  } finally {
+    if (button) button.disabled = false;
+  }
+}
+
 function saveAiSettings() {
-  const provider = root.querySelector('[data-change="ai-provider"]')?.value || 'groq';
-  const modelFieldEl = root.querySelector('[data-model-select="aiModel"]') || root.querySelector('[data-draft="aiModel"]');
-  const model = modelFieldEl?.value.trim();
-  const apiKey = root.querySelector('[data-draft="apiKey"]')?.value.trim();
-  const googleBooksKey = root.querySelector('[data-draft="googleKey"]')?.value.trim();
+  const { provider, model, apiKey, googleBooksKey } = currentAiSettings();
+  if (!model) { setSettingsFeedback('ERROR // PICK A MODEL BEFORE SAVING', 'bad'); return; }
+  if (!PROVIDERS[provider]?.keyless && !apiKey) {
+    setSettingsFeedback(`ERROR // ${provider.toUpperCase()} NEEDS AN API KEY`, 'bad');
+    return;
+  }
   const config = getConfig();
   saveConfig({
     provider,
-    models: { ...config.models, [provider]: model || config.models[provider] },
+    models: { ...config.models, [provider]: model },
     apiKeys: { ...config.apiKeys, [provider]: apiKey },
     googleBooksKey
   });
+  setSettingsFeedback('SAVED ON THIS DEVICE // KEYS NEVER LEAVE YOUR BROWSER', 'ok');
   ctx?.notify('AI SETTINGS SAVED LOCALLY', 'good');
 }

@@ -302,6 +302,15 @@ a { color: inherit; }
 .mission__nuke, .hero-nuke { position: absolute; right: 12px; bottom: 10px; z-index: 3; border: 2px solid #fff; background: transparent; color: #fff; font-family: var(--font-display); font-size: 9px; letter-spacing: .08em; text-transform: uppercase; padding: 5px 8px; box-shadow: 2px 2px 0 var(--accent-crimson); display: inline-flex; align-items: center; gap: 5px; }
 .mission__nuke:hover, .hero-nuke:hover { background: var(--accent-crimson); }
 
+/* BYOK settings feedback + expand indicator */
+.summary-arrow { margin-left: 6px; font-family: var(--font-mono); font-size: 12px; line-height: 1; transition: transform .2s ease; }
+details[open] > summary .summary-arrow { transform: rotate(180deg); }
+.settings-status { border: 2px solid var(--ink-primary); background: var(--bg-sunk); padding: 6px 8px; font-family: var(--font-mono); font-size: 9px; line-height: 1.4; text-transform: uppercase; letter-spacing: .04em; word-break: break-word; }
+.settings-status--ok { background: var(--accent-volt); color: var(--ink-primary); box-shadow: var(--shadow-hard-sm); }
+.settings-status--bad { background: var(--accent-crimson); color: #fff; box-shadow: var(--shadow-hard-sm); }
+.settings-status--busy { background: var(--accent-cyan); color: var(--ink-primary); animation: statusPulse 1s steps(2, end) infinite; }
+@keyframes statusPulse { 50% { opacity: .55; } }
+
 .reduced-motion * { animation-duration: .001ms !important; transition-duration: .001ms !important; }
 
 @media (prefers-reduced-motion: reduce) {
