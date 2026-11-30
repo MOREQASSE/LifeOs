@@ -68,8 +68,14 @@ function resolveMode() {
   return mediaQuery.matches ? 'mobile' : 'desktop';
 }
 
+/** Patch only changed regions — never rebuild the whole view for a mutation. */
 function refresh() {
-  if (activeView) activeView.render(getState(), getConfig(), ctx);
+  if (!activeView) return;
+  if (typeof activeView.update === 'function') {
+    activeView.update(getState(), getConfig(), ctx);
+  } else {
+    activeView.render(getState(), getConfig(), ctx);
+  }
 }
 
 function applyMode() {
@@ -81,7 +87,7 @@ function applyMode() {
   activeView = mode === 'desktop' ? desktopUI : mobileUI;
   activeMode = mode;
   activeView.mount(root, ctx);
-  refresh();
+  activeView.render(getState(), getConfig(), ctx);
   import('./audio-fx.js').then(({ staggerIn }) => staggerIn(root));
 }
 
@@ -424,9 +430,15 @@ async function boot() {
   try {
     await init();
     configureFx(getConfig());
+    let currentModeSetting = getConfig().uiMode;
     subscribe(({ config }) => {
       configureFx(config);
-      refresh();
+      if (config.uiMode !== currentModeSetting) {
+        currentModeSetting = config.uiMode;
+        applyMode();
+      } else {
+        refresh();
+      }
     });
 
     mediaQuery.addEventListener?.('change', () => {

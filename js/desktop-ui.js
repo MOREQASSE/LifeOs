@@ -3,7 +3,10 @@
  * Reads the single shared state tree and delegates every mutation back to app.js via ctx.
  */
 
-import { getState, getConfig, saveConfig, todayStr, PROVIDERS } from './store.js';
+import {
+  getState, getConfig, saveConfig, todayStr, PROVIDERS,
+  PROVIDER_MODELS, fetchProviderModels
+} from './store.js';
 
 const ENERGIES = ['peak', 'steady', 'low'];
 const DOMAINS = ['academics', 'training', 'reading', 'career', 'growth', 'community', 'leisure'];
@@ -44,6 +47,78 @@ const STATUS_META = {
 
 const sectionHead = (icon, text, trailing = '') =>
   `<div class="section-title with-icon">${ic(icon, 13)}<span>${esc(text)}</span>${trailing}</div>`;
+
+/** Pollinations stays free-text; every other provider gets a validated dropdown. */
+function modelField(provider, current, draftKey) {
+  if (provider === 'pollinations') {
+    return `<input data-draft="${draftKey}" placeholder="model id" value="${esc(current)}">`;
+  }
+  const options = PROVIDER_MODELS[provider] || [];
+  const known = options.some((model) => model.id === current);
+  return `<select data-model-select="${draftKey}">
+    ${!known && current ? `<option value="${esc(current)}">${esc(current)} (current / custom)</option>` : ''}
+    ${options.map((model) => `<option value="${esc(model.id)}" ${model.id === current ? 'selected' : ''}>${esc(model.label)}</option>`).join('')}
+  </select>`;
+}
+
+/** Compare regions without Reacting to third-party DOM mutations (Lucide/Chart/GSAP). */
+function normalizedHTML(element) {
+  const clone = element.cloneNode(true);
+  clone.querySelectorAll('svg.lucide').forEach((svg) => {
+    const name = [...svg.classList].find((cls) => cls.startsWith('lucide-'))?.slice(7) || '';
+    const placeholder = document.createElement('i');
+    placeholder.setAttribute('data-lucide', name);
+    placeholder.setAttribute('width', svg.getAttribute('width') || '14');
+    placeholder.setAttribute('height', svg.getAttribute('height') || '14');
+    svg.replaceWith(placeholder);
+  });
+  clone.querySelectorAll('canvas').forEach((canvas) => {
+    canvas.removeAttribute('style');
+    canvas.removeAttribute('width');
+    canvas.removeAttribute('height');
+  });
+  clone.querySelectorAll('details').forEach((details) => details.removeAttribute('open'));
+  clone.querySelectorAll('.fx-shake, .fx-stamp').forEach((node) => node.classList.remove('fx-shake', 'fx-stamp'));
+  return clone.outerHTML;
+}
+
+/** Replace only changed [data-region] blocks — no full-page rebuild, no scroll reset. */
+function patchRegions(rootElement, html) {
+  const staging = document.createElement('div');
+  staging.innerHTML = html;
+  const incoming = new Map();
+  staging.querySelectorAll('[data-region]').forEach((node) => incoming.set(node.dataset.region, node));
+
+  const detailsState = new Map();
+  rootElement.querySelectorAll('details[data-details]').forEach((node) => {
+    detailsState.set(node.dataset.details, node.open);
+  });
+
+  rootElement.querySelectorAll('[data-region]').forEach((node) => {
+    const key = node.dataset.region;
+    const replacement = incoming.get(key);
+    if (!replacement) return;
+    if (normalizedHTML(node) !== normalizedHTML(replacement)) {
+      node.replaceWith(replacement.cloneNode(true));
+    }
+    incoming.delete(key);
+  });
+
+  rootElement.querySelectorAll('details[data-details]').forEach((node) => {
+    if (detailsState.has(node.dataset.details)) node.open = detailsState.get(node.dataset.details);
+  });
+}
+
+async function refreshModelOptions(provider, draftKey) {
+  const select = root?.querySelector(`[data-model-select="${draftKey}"]`);
+  if (!select || provider !== 'openrouter') return;
+  const current = select.value;
+  const models = await fetchProviderModels('openrouter');
+  select.innerHTML = models
+    .map((model) => `<option value="${esc(model.id)}" ${model.id === current ? 'selected' : ''}>${esc(model.label)}</option>`)
+    .join('');
+  ctx?.notify(`OPENROUTER MODELS REFRESHED // ${models.length} AVAILABLE`, 'good');
+}
 
 function daysLeft(iso) {
   if (!iso) return null;
@@ -90,7 +165,7 @@ function topbar(state, config) {
   const dateLabel = now.toLocaleDateString(undefined, { weekday: 'short', day: '2-digit', month: 'short', year: 'numeric' }).toUpperCase();
   const mode = config.uiMode || 'auto';
   return `
-  <header class="deck-topbar">
+  <header class="deck-topbar" data-region="topbar">
     <div class="brand">
       <div class="brand-mark">L</div>
       <div>
@@ -145,7 +220,7 @@ function rail(state, config) {
 
   return `
   <aside class="rail scroll-y">
-    <section class="card quick-nav">
+    <section class="card quick-nav" data-region="rail-quick">
       ${sectionHead('compass', 'Quick access')}
       <div class="quick-nav-grid">
         ${jump('today-section', 'list-checks', 'TODAY', `${today.length} blocks`)}
@@ -155,7 +230,7 @@ function rail(state, config) {
       </div>
     </section>
 
-    <section class="card discipline-card ${d.leisureLocked ? 'card--crimson' : ''}" data-lockout>
+    <section class="card discipline-card ${d.leisureLocked ? 'card--crimson' : ''}" data-lockout data-region="rail-discipline">
       <div class="score-hero">
         <span class="score-hero__icon">${ic('shield', 26)}</span>
         <div><div class="score-label">Discipline score</div><div class="score-big">${d.points}<small>PTS</small></div></div>
@@ -172,17 +247,17 @@ function rail(state, config) {
       ${d.leisureLocked ? `<div style="margin-top:10px"><span class="badge-lock">${ic('lock', 11)} LEISURE LOCKED</span></div>` : ''}
     </section>
 
-    <section class="card">
+    <section class="card" data-region="rail-momentum">
       ${sectionHead('chart-no-axes-column', 'Momentum // 7D', `<span class="section-count">POINT DELTA</span>`)}
       <div class="chart-wrap chart-wrap--bar"><canvas id="momentum-chart"></canvas></div>
     </section>
 
-    <section class="card">
+    <section class="card" data-region="rail-balance">
       ${sectionHead('radar', 'Domain balance', `<span class="section-count">CLOSED BLOCKS</span>`)}
       <div class="chart-wrap chart-wrap--radar"><canvas id="domain-chart"></canvas></div>
     </section>
 
-    <section class="card">
+    <section class="card" data-region="rail-domains">
       ${sectionHead('layers-3', 'Domain lanes')}
       <div class="nav-list">
         <button class="nav-item ${activeDomain === 'all' ? 'is-active' : ''}" data-action="domain-filter" data-value="all">${ic('layout-grid', 13)}<span>ALL LANES</span><span class="nav-count">${today.length}</span></button>
@@ -190,7 +265,7 @@ function rail(state, config) {
       </div>
     </section>
 
-    <section class="card">
+    <section class="card" data-region="rail-ledger">
       ${sectionHead('receipt-text', 'Ledger')}
       <div class="ledger-list scroll-y">${ledger || '<div class="empty-state">No rulings yet</div>'}</div>
       <div class="row" style="margin-top:9px">
@@ -280,7 +355,7 @@ function center(state, config) {
 
   return `
   <main class="center scroll-y">
-    <div class="today-head" id="today-section">
+    <div class="today-head" id="today-section" data-region="today-head">
       <div>
         <h1>${ic('layout-dashboard', 22)} TODAY <em>COMMAND</em></h1>
         <div class="today-sub">${ic('circle-check', 10)} ${blocks.filter((b) => b.status === 'completed').length}/${blocks.length} BLOCKS CLOSED // ${activeDomain === 'all' ? 'ALL LANES' : esc(activeDomain.toUpperCase())}</div>
@@ -290,6 +365,7 @@ function center(state, config) {
         ${state.discipline.leisureLocked ? `<span class="chip chip--crimson">${ic('lock', 10)} LEISURE LOCKED</span>` : `<span class="chip chip--volt">${ic('unlock', 10)} LEISURE OPEN</span>`}
       </div>
     </div>
+    <div data-region="today-status" class="status-stack">
     <div class="info-strip">${ic('info', 12)} <strong>REROUTE DAY</strong> re-ranks pending blocks by deadline → weight → energy match, then pushes low-priority Low-energy overflow to tomorrow (7h cap).</div>
     ${state.discipline.leisureLocked ? `
     <div class="consequence-banner is-locked" data-lockout>
@@ -301,13 +377,14 @@ function center(state, config) {
       ${ic('unlock', 20)}
       <div><strong>LEISURE UNLOCKED</strong><span>DEBT 0 // YOU BOUGHT BACK YOUR DOWNTIME. TRY NOT TO WASTE IT ON "JUST ONE MORE EPISODE".</span></div>
     </div>`}
+    </div>
 
-    <section class="mission" data-mission>
+    <section class="mission" data-mission data-region="mission">
       <span class="section-title with-icon" style="color:#fff;margin:0">${ic('crosshair', 13)}<span>${mission ? 'CURRENT MISSION' : 'NO MISSION'}</span></span>
       ${missionHtml}
     </section>
 
-    <section class="timeline">
+    <section class="timeline" data-region="timeline">
       ${ENERGIES.map((energy) => {
         const lane = visible.filter((b) => b.energyWindow === energy).sort((a, b) => (a.order ?? 99) - (b.order ?? 99));
         return `<div class="energy-lane" data-energy="${energy}">
@@ -320,7 +397,7 @@ function center(state, config) {
       }).join('')}
     </section>
 
-    <form class="card" data-form="add-block">
+    <form class="card" data-form="add-block" data-region="add-block">
       ${sectionHead('plus', 'Inject block')}
       <div class="form-row">
         <div class="field"><label>Title</label><input name="title" data-draft="blockTitle" placeholder="What must get done?" required></div>
@@ -332,7 +409,7 @@ function center(state, config) {
       </div>
     </form>
 
-    <section class="workspace">
+    <section class="workspace" data-region="workspace">
       <div class="workspace-panel">${renderWorkspace(state)}</div>
     </section>
   </main>`;
@@ -520,14 +597,16 @@ function dock(state, config) {
     </div>`;
 
   const settings = `
-    <details class="dock-settings">
+    <details class="dock-settings" data-region="dock-settings" data-details="ai-settings">
       <summary>${ic('settings-2', 12)} AI SETTINGS / BYOK <span class="section-count">EXPAND</span></summary>
       <div class="dock-settings__body">
         <div class="grid-3">
           <div class="field"><label>Provider</label><select data-change="ai-provider">
             ${Object.entries({ pollinations: 'POLLINATIONS (FREE)', groq: 'GROQ', gemini: 'GEMINI', openrouter: 'OPENROUTER' }).map(([key, label]) => `<option value="${key}" ${config.provider === key ? 'selected' : ''}>${label}</option>`).join('')}
           </select></div>
-          <div class="field"><label>Model</label><input data-draft="aiModel" placeholder="model id" value="${esc(config.models[config.provider] || '')}"></div>
+          <div class="field"><label>Model</label>${modelField(config.provider, config.models[config.provider] || '', 'aiModel')}
+            ${config.provider === 'openrouter' ? `<button class="btn btn--sm btn--icon" data-action="refresh-models" title="Fetch live OpenRouter models">${ic('refresh-cw', 11)}</button>` : ''}
+          </div>
         </div>
         <div class="field"><label>${PROVIDERS[config.provider]?.keyless ? 'API key — not needed for this provider' : 'BYOK API key (local only)'}</label><input type="password" data-draft="apiKey" placeholder="${PROVIDERS[config.provider]?.keyless ? 'no key required' : 'sk-...'}" value="${esc(config.apiKeys[config.provider] || '')}"></div>
         <div class="field"><label>Google Books key (optional)</label><input type="password" data-draft="googleKey" value="${esc(config.googleBooksKey || '')}"></div>
@@ -538,15 +617,15 @@ function dock(state, config) {
 
   return `
   <aside class="ai-dock">
-    <div class="dock-head">
+    <div class="dock-head" data-region="dock-head">
       <h2>${ic(dockView === 'ai' ? 'bot' : 'pencil', 14)} ${dockView === 'ai' ? 'AI // TACTICAL COACH' : 'MANUAL // ENTRY'}</h2>
       ${ctx.isBusy() ? chip('WORKING', 'chip--crimson') : chip('IDLE', 'chip--volt')}
     </div>
-    <div class="dock-switch">
+    <div class="dock-switch" data-region="dock-switch">
       <button class="${dockView === 'ai' ? 'is-active' : ''}" data-action="dock-view" data-value="ai">${ic('bot', 11)} AI COACH</button>
       <button class="${dockView === 'manual' ? 'is-active' : ''}" data-action="dock-view" data-value="manual">${ic('pencil', 11)} MANUAL ENTRY</button>
     </div>
-    ${dockView === 'ai' ? aiView : manualView}
+    <div class="dock-body" data-region="dock-body">${dockView === 'ai' ? aiView : manualView}</div>
     ${settings}
   </aside>`;
 }
@@ -579,7 +658,16 @@ function drawCharts(state) {
   if (momentum) {
     charts.push(new window.Chart(momentum, {
       type: 'bar',
-      data: { labels, datasets: [{ label: 'Δ points', data: deltas, backgroundColor: '#0D0D0D', borderColor: '#0D0D0D', borderWidth: 2 }] },
+      data: {
+        labels,
+        datasets: [{
+          label: 'Δ points',
+          data: deltas,
+          backgroundColor: deltas.map((value) => value < 0 ? '#FF4D4D' : '#1F9D55'),
+          borderColor: deltas.map((value) => value < 0 ? '#A31212' : '#0D6B36'),
+          borderWidth: 2
+        }]
+      },
       options: {
         responsive: true, maintainAspectRatio: false, animation: { duration: 280 },
         plugins: { legend: { display: false } },
@@ -605,7 +693,7 @@ function drawCharts(state) {
       options: {
         responsive: true, maintainAspectRatio: false, animation: { duration: 280 },
         plugins: { legend: { display: false } },
-        scales: { r: { beginAtZero: true, ticks: { display: false, stepSize: 1 }, grid: { color: '#bbb' }, angleLines: { color: '#bbb' }, pointLabels: { font: { size: 8 } } } }
+        scales: { r: { beginAtZero: true, ticks: { display: false, stepSize: 1 }, grid: { color: '#bbb' }, angleLines: { color: '#bbb' }, pointLabels: { font: { size: 9, weight: 'bold' } } } }
       }
     }));
   }
@@ -632,16 +720,39 @@ export function unmount() {
   root = null;
 }
 
+function afterRender(state) {
+  drawCharts(state);
+  const log = document.getElementById('desktop-chat-log');
+  if (log) log.scrollTop = log.scrollHeight;
+  if (window.lucide?.createIcons) window.lucide.createIcons({ attrs: { 'stroke-width': 2.5 } });
+}
+
+/** Full mount — only used when switching UI mode. */
 export function render(state, config, context) {
   if (!root) return;
   if (context) ctx = context;
   captureDrafts();
   root.innerHTML = shell(state, config);
   restoreDrafts();
-  drawCharts(state);
-  const log = document.getElementById('desktop-chat-log');
-  if (log) log.scrollTop = log.scrollHeight;
-  if (window.lucide?.createIcons) window.lucide.createIcons({ attrs: { 'stroke-width': 2.5 } });
+  afterRender(state);
+}
+
+/** Incremental, AJAX-style update: only changed regions are touched. */
+export function update(state, config, context) {
+  if (!root) return;
+  if (context) ctx = context;
+  if (!root.querySelector('[data-region]')) { render(state, config, context); return; }
+  const scroll = root.querySelector('.center')?.scrollTop || 0;
+  captureDrafts();
+  patchRegions(root, shell(state, config));
+  restoreDrafts();
+  const center = root.querySelector('.center');
+  if (center) {
+    center.scrollTop = scroll;
+    // Defeat browser scroll anchoring after region replacement.
+    setTimeout(() => { if (center.isConnected) center.scrollTop = scroll; }, 0);
+  }
+  afterRender(state);
 }
 
 /* ------------------------------ events ----------------------------------- */
@@ -708,6 +819,7 @@ function onClick(event) {
     case 'ai-send': ctx.sendAI(ctx.getDraft('aiMessage')); break;
     case 'ai-quick': ctx.sendAI(prompt); break;
     case 'clear-chat': ctx.clearChat(); break;
+    case 'refresh-models': refreshModelOptions('openrouter', 'aiModel'); break;
     case 'ai-settings-save': saveAiSettings(); break;
     default: break;
   }
@@ -719,10 +831,8 @@ function onChange(event) {
   if (node.dataset.change === 'book-status') ctx.updateBook(node.dataset.id, { status: node.value });
   if (node.dataset.change === 'block-link') ctx.linkBlock(node.dataset.id, node.value || null);
   if (node.dataset.change === 'ai-provider') {
-    const model = getConfig().models[node.value] || '';
-    const modelInput = root.querySelector('[data-draft="aiModel"]');
-    if (modelInput) modelInput.value = model;
     saveConfig({ provider: node.value });
+    if (node.value === 'openrouter') refreshModelOptions('openrouter', 'aiModel');
   }
 }
 
@@ -818,7 +928,8 @@ function onSubmit(event) {
 
 function saveAiSettings() {
   const provider = root.querySelector('[data-change="ai-provider"]')?.value || 'groq';
-  const model = root.querySelector('[data-draft="aiModel"]')?.value.trim();
+  const modelFieldEl = root.querySelector('[data-model-select="aiModel"]') || root.querySelector('[data-draft="aiModel"]');
+  const model = modelFieldEl?.value.trim();
   const apiKey = root.querySelector('[data-draft="apiKey"]')?.value.trim();
   const googleBooksKey = root.querySelector('[data-draft="googleKey"]')?.value.trim();
   const config = getConfig();

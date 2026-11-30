@@ -3,7 +3,10 @@
  * Hero mission card, gym-ready logging and a slide-up AI drawer.
  */
 
-import { getState, getConfig, saveConfig, todayStr, PROVIDERS } from './store.js';
+import {
+  getState, getConfig, saveConfig, todayStr, PROVIDERS,
+  PROVIDER_MODELS, fetchProviderModels
+} from './store.js';
 
 const ENERGIES = ['peak', 'steady', 'low'];
 const DOMAINS = ['academics', 'training', 'reading', 'career', 'growth', 'community', 'leisure'];
@@ -37,6 +40,29 @@ const DOMAIN_ICONS = {
   career: 'briefcase', growth: 'sprout', community: 'users', leisure: 'sofa'
 };
 const ENERGY_ICONS = { peak: 'flame', steady: 'activity', low: 'battery-low' };
+
+function modelField(provider, current, draftKey) {
+  if (provider === 'pollinations') {
+    return `<input class="m-input" data-draft="${draftKey}" placeholder="model id" value="${esc(current)}">`;
+  }
+  const options = PROVIDER_MODELS[provider] || [];
+  const known = options.some((model) => model.id === current);
+  return `<select class="m-select" data-model-select="${draftKey}">
+    ${!known && current ? `<option value="${esc(current)}">${esc(current)} (current / custom)</option>` : ''}
+    ${options.map((model) => `<option value="${esc(model.id)}" ${model.id === current ? 'selected' : ''}>${esc(model.label)}</option>`).join('')}
+  </select>`;
+}
+
+async function refreshModelOptions(provider, draftKey) {
+  const select = root?.querySelector(`[data-model-select="${draftKey}"]`);
+  if (!select || provider !== 'openrouter') return;
+  const current = select.value;
+  const models = await fetchProviderModels('openrouter');
+  select.innerHTML = models
+    .map((model) => `<option value="${esc(model.id)}" ${model.id === current ? 'selected' : ''}>${esc(model.label)}</option>`)
+    .join('');
+  ctx?.notify(`OPENROUTER MODELS // ${models.length} AVAILABLE`, 'good');
+}
 
 function todayBlocks(state) {
   const today = todayStr();
@@ -87,12 +113,52 @@ function ensureSteppers(state) {
   }
 }
 
+function normalizedHTML(element) {
+  const clone = element.cloneNode(true);
+  clone.querySelectorAll('svg.lucide').forEach((svg) => {
+    const name = [...svg.classList].find((cls) => cls.startsWith('lucide-'))?.slice(7) || '';
+    const placeholder = document.createElement('i');
+    placeholder.setAttribute('data-lucide', name);
+    placeholder.setAttribute('width', svg.getAttribute('width') || '14');
+    placeholder.setAttribute('height', svg.getAttribute('height') || '14');
+    svg.replaceWith(placeholder);
+  });
+  clone.querySelectorAll('.fx-shake, .fx-stamp').forEach((node) => node.classList.remove('fx-shake', 'fx-stamp'));
+  return clone.outerHTML;
+}
+
+function patchRegions(rootElement, html) {
+  const staging = document.createElement('div');
+  staging.innerHTML = html;
+  const incoming = new Map();
+  staging.querySelectorAll('[data-region]').forEach((node) => incoming.set(node.dataset.region, node));
+
+  const detailsState = new Map();
+  rootElement.querySelectorAll('details[data-details]').forEach((node) => {
+    detailsState.set(node.dataset.details, node.open);
+  });
+
+  rootElement.querySelectorAll('[data-region]').forEach((node) => {
+    const key = node.dataset.region;
+    const replacement = incoming.get(key);
+    if (!replacement) return;
+    if (normalizedHTML(node) !== normalizedHTML(replacement)) {
+      node.replaceWith(replacement.cloneNode(true));
+    }
+    incoming.delete(key);
+  });
+
+  rootElement.querySelectorAll('details[data-details]').forEach((node) => {
+    if (detailsState.has(node.dataset.details)) node.open = detailsState.get(node.dataset.details);
+  });
+}
+
 /* --------------------------- status & shell ------------------------------- */
 
 function statusStrip(state, config) {
   const d = state.discipline;
   return `
-  <header class="status-strip">
+  <header class="status-strip" data-region="status-strip">
     <div class="brand-mini">${ic('zap', 16)}</div>
     <div class="score-mini">
       <div class="score-mini__num">${ic('shield', 13)} ${d.points}<small>PTS</small></div>
@@ -114,7 +180,7 @@ function thumbBar() {
     ['today', 'list-checks', 'TODAY'], ['paths', 'map', 'PATHS'],
     ['gym', 'dumbbell', 'GYM/BOOKS'], ['ai', 'bot', 'AI COACH']
   ];
-  return `<nav class="thumb-bar">
+  return `<nav class="thumb-bar" data-region="thumb-bar">
     ${tabs.map(([key, icon, label]) => `<button class="thumb-btn ${activeTab === key ? 'is-active' : ''}" data-action="tab" data-value="${key}">
       <span class="thumb-icon">${ic(icon, 19)}</span><span class="thumb-label">${label}</span>
     </button>`).join('')}
@@ -355,13 +421,15 @@ function aiSheet(state, config) {
       <textarea name="message" data-draft="mChatMessage" placeholder="Order the coach..." ${ctx.isBusy() ? 'disabled' : ''}></textarea>
       <button class="tap-btn" type="submit" ${ctx.isBusy() ? 'disabled' : ''}>${ic('send', 14)}</button>
     </form>
-    <details class="sheet-settings">
+    <details class="sheet-settings" data-details="mobile-settings">
       <summary>${ic('settings-2', 12)} AI SETTINGS / BYOK <span class="section-count">EXPAND</span></summary>
       <div class="sheet-settings__body">
         <div class="m-field"><label>Provider</label><select class="m-select" data-change="ai-provider">
           ${[['pollinations', 'POLLINATIONS (FREE)'], ['groq', 'GROQ'], ['gemini', 'GEMINI'], ['openrouter', 'OPENROUTER']].map(([key, label]) => `<option value="${key}" ${config.provider === key ? 'selected' : ''}>${label}</option>`).join('')}
         </select></div>
-        <div class="m-field"><label>Model</label><input class="m-input" data-draft="mModel" value="${esc(config.models[config.provider] || '')}"></div>
+        <div class="m-field"><label>Model</label>${modelField(config.provider, config.models[config.provider] || '', 'mModel')}
+          ${config.provider === 'openrouter' ? `<button class="tap-btn tap-btn--mini" data-action="refresh-models">${ic('refresh-cw', 11)} LIVE MODELS</button>` : ''}
+        </div>
         <div class="m-field span-2"><label>BYOK API key</label><input class="m-input" type="password" data-draft="mApiKey" value="${esc(config.apiKeys[config.provider] || '')}"></div>
         <div class="m-field span-2"><label>Google Books key (optional)</label><input class="m-input" type="password" data-draft="mGoogleKey" value="${esc(config.googleBooksKey || '')}"></div>
         <button class="tap-btn tap-btn--mini" data-action="ai-settings-save">${ic('save', 11)} SAVE KEY</button>
@@ -400,7 +468,7 @@ function aiSheet(state, config) {
       </form>
     </div>`;
 
-  return `<div class="ai-sheet ${sheetOpen ? 'is-open' : ''}" id="mobile-ai-sheet">
+  return `<div class="ai-sheet ${sheetOpen ? 'is-open' : ''}" id="mobile-ai-sheet" data-region="ai-sheet">
     <div class="ai-backdrop" data-action="sheet-close"></div>
     <div class="sheet-body">
       <div class="sheet-drag"></div>
@@ -445,24 +513,50 @@ export function openSheet() {
   activeTab = 'today';
 }
 
-export function render(state, config, context) {
-  if (!root) return;
-  if (context) ctx = context;
-  captureDrafts();
+function buildShell(state, config) {
   ensureSteppers(state);
   const panel = activeTab === 'today' ? todayPanel(state, config)
     : activeTab === 'paths' ? pathsPanel(state)
       : activeTab === 'gym' ? gymPanel(state)
         : todayPanel(state, config);
-  root.innerHTML = `<div class="tactical">
+  return `<div class="tactical">
     ${statusStrip(state, config)}
-    <main class="tactical-main scroll-y">${panel}</main>
-    <button class="ai-fab" data-action="sheet-open">AI</button>
+    <main class="tactical-main scroll-y"><div data-region="panel">${panel}</div></main>
+    <button class="ai-fab" data-action="sheet-open">${ic('bot', 18)}</button>
     ${aiSheet(state, config)}
     ${thumbBar()}
   </div>`;
-  restoreDrafts();
+}
+
+function afterRender() {
   if (window.lucide?.createIcons) window.lucide.createIcons({ attrs: { 'stroke-width': 2.5 } });
+}
+
+/** Full mount — only used when switching UI mode. */
+export function render(state, config, context) {
+  if (!root) return;
+  if (context) ctx = context;
+  captureDrafts();
+  root.innerHTML = buildShell(state, config);
+  restoreDrafts();
+  afterRender();
+}
+
+/** Incremental, AJAX-style update: only changed regions are touched. */
+export function update(state, config, context) {
+  if (!root) return;
+  if (context) ctx = context;
+  if (!root.querySelector('[data-region]')) { render(state, config, context); return; }
+  const scroll = root.querySelector('.tactical-main')?.scrollTop || 0;
+  captureDrafts();
+  patchRegions(root, buildShell(state, config));
+  restoreDrafts();
+  const main = root.querySelector('.tactical-main');
+  if (main) {
+    main.scrollTop = scroll;
+    setTimeout(() => { if (main.isConnected) main.scrollTop = scroll; }, 0);
+  }
+  afterRender();
 }
 
 /* ------------------------------ events ----------------------------------- */
@@ -512,6 +606,7 @@ function onClick(event) {
     case 'log-set': ctx.logSet(id, { ...(steppers[id] || { sets: 3, reps: 8, weightKg: 0 }) }); break;
     case 'ai-quick': ctx.sendAI(prompt); break;
     case 'clear-chat': ctx.clearChat(); break;
+    case 'refresh-models': refreshModelOptions('openrouter', 'mModel'); break;
     case 'ai-settings-save': saveAiSettings(); break;
     default: break;
   }
@@ -522,9 +617,8 @@ function onChange(event) {
   if (!ctx) return;
   if (node.dataset.change === 'book-status') ctx.updateBook(node.dataset.id, { status: node.value });
   if (node.dataset.change === 'ai-provider') {
-    const modelInput = root.querySelector('[data-draft="mModel"]');
-    if (modelInput) modelInput.value = getConfig().models[node.value] || '';
     saveConfig({ provider: node.value });
+    if (node.value === 'openrouter') refreshModelOptions('openrouter', 'mModel');
   }
 }
 
@@ -618,7 +712,8 @@ function onSubmit(event) {
 
 function saveAiSettings() {
   const provider = root.querySelector('[data-change="ai-provider"]')?.value || 'groq';
-  const model = root.querySelector('[data-draft="mModel"]')?.value.trim();
+  const modelFieldEl = root.querySelector('[data-model-select="mModel"]') || root.querySelector('[data-draft="mModel"]');
+  const model = modelFieldEl?.value.trim();
   const apiKey = root.querySelector('[data-draft="mApiKey"]')?.value.trim();
   const googleBooksKey = root.querySelector('[data-draft="mGoogleKey"]')?.value.trim();
   const config = getConfig();

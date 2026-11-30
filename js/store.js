@@ -17,13 +17,43 @@ const INDEXES = {
   discipline: []
 };
 
+/** Curated, currently available model IDs. Keeps the UI free of typo-driven 404s. */
+export const PROVIDER_MODELS = Object.freeze({
+  pollinations: [
+    { id: 'openai-fast', label: 'GPT-6 Luna (openai-fast) — free' }
+  ],
+  groq: [
+    { id: 'openai/gpt-oss-120b', label: 'GPT-OSS 120B — fast, tool-capable' },
+    { id: 'openai/gpt-oss-20b', label: 'GPT-OSS 20B — fastest, tool-capable' },
+    { id: 'qwen/qwen3.8-27b', label: 'Qwen 3.8 27B' },
+    { id: 'llama-3.1-8b-instant', label: 'Llama 3.1 8B Instant (Enterprise)' },
+    { id: 'llama-3.3-70b-versatile', label: 'Llama 3.3 70B (Enterprise)' }
+  ],
+  gemini: [
+    { id: 'gemini-3.8-flash', label: 'Gemini 3.8 Flash — stable, fast' },
+    { id: 'gemini-3.6-flash', label: 'Gemini 3.6 Flash — stable' },
+    { id: 'gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash-Lite — cheapest' },
+    { id: 'gemini-4-hydrogen', label: 'Gemini 4 Hydrogen — frontier' },
+    { id: 'gemini-4-argon', label: 'Gemini 4 Argon — efficient frontier' },
+    { id: 'gemini-4-neon', label: 'Gemini 4 Neon — frontier' },
+    { id: 'gemini-4-carbon', label: 'Gemini 4 Carbon — deepest reasoning' }
+  ],
+  openrouter: [
+    { id: 'meta-llama/llama-3.3-70b-instruct', label: 'Llama 3.3 70B Instruct' },
+    { id: 'openai/gpt-4o-mini', label: 'GPT-4o mini' },
+    { id: 'google/gemini-2.5-flash-lite', label: 'Gemini 2.5 Flash Lite' },
+    { id: 'qwen/qwen3-coder-30b-a3b-instruct', label: 'Qwen 3 Coder 30B' },
+    { id: 'deepseek/deepseek-v4-flash', label: 'DeepSeek V4 Flash' }
+  ]
+});
+
 export const DEFAULT_CONFIG = Object.freeze({
   provider: 'pollinations',
   apiKeys: { pollinations: '', groq: '', gemini: '', openrouter: '' },
   models: {
     pollinations: 'openai-fast',
-    groq: 'llama-3.3-70b-versatile',
-    gemini: 'gemini-2.0-flash',
+    groq: 'openai/gpt-oss-120b',
+    gemini: 'gemini-3.8-flash',
     openrouter: 'meta-llama/llama-3.3-70b-instruct'
   },
   googleBooksKey: '',
@@ -44,6 +74,24 @@ export const PROVIDERS = Object.freeze({
   gemini: { label: 'GEMINI', endpoint: 'https://generativelanguage.googleapis.com/v1beta/models' },
   openrouter: { label: 'OPENROUTER', endpoint: 'https://openrouter.ai/api/v1/chat/completions' }
 });
+
+/** Fetch live model IDs where the provider exposes a public catalog. */
+export async function fetchProviderModels(provider) {
+  if (provider === 'openrouter') {
+    try {
+      const response = await fetch('https://openrouter.ai/api/v1/models');
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const data = await response.json();
+      const models = (data.data || [])
+        .map((model) => ({ id: model.id, label: model.name || model.id }))
+        .filter((model) => model.id && typeof model.id === 'string');
+      if (models.length) return models;
+    } catch (error) {
+      console.warn('[LifeOS] OpenRouter model list unavailable, using curated list', error);
+    }
+  }
+  return PROVIDER_MODELS[provider] || [];
+}
 
 /* ------------------------------- utilities ------------------------------- */
 
@@ -94,12 +142,23 @@ function loadConfig() {
     const raw = localStorage.getItem(CONFIG_KEY);
     if (!raw) return clone(DEFAULT_CONFIG);
     const parsed = JSON.parse(raw);
-    return {
+    const cfg = {
       ...clone(DEFAULT_CONFIG),
       ...parsed,
       apiKeys: { ...DEFAULT_CONFIG.apiKeys, ...(parsed.apiKeys || {}) },
       models: { ...DEFAULT_CONFIG.models, ...(parsed.models || {}) }
     };
+    // Migrate stale hand-typed model IDs to a known-good default.
+    let migrated = false;
+    for (const provider of ['groq', 'gemini']) {
+      const allowed = PROVIDER_MODELS[provider].map((model) => model.id);
+      if (!allowed.includes(cfg.models[provider])) {
+        cfg.models[provider] = DEFAULT_CONFIG.models[provider];
+        migrated = true;
+      }
+    }
+    if (migrated) localStorage.setItem(CONFIG_KEY, JSON.stringify(cfg));
+    return cfg;
   } catch (error) {
     console.warn('[LifeOS] config read failed, using defaults', error);
     return clone(DEFAULT_CONFIG);

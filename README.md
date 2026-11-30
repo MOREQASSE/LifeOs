@@ -120,12 +120,15 @@ The app seeds a sample ENSA Safi student day: **8 energy blocks, 3 roadmaps, 5 e
 
 Switch providers any time in **AI SETTINGS / BYOK** at the bottom of the dock:
 
-| Provider | Auth | Models |
-| :--- | :--- | :--- |
-| Pollinations | None | `openai-fast` |
-| Groq | BYOK | `llama-3.3-70b-versatile` |
-| Gemini | BYOK | `gemini-2.0-flash` |
-| OpenRouter | BYOK | any tool-capable model |
+| Provider | Auth | Default model | Selection |
+| :--- | :--- | :--- | :--- |
+| Pollinations | None | `openai-fast` | Free text (works out of the box) |
+| Groq | BYOK | `openai/gpt-oss-120b` | Validated dropdown |
+| Gemini | BYOK | `gemini-3.8-flash` | Validated dropdown |
+| OpenRouter | BYOK | `meta-llama/llama-3.3-70b-instruct` | Dropdown + **live catalog refresh** |
+
+> [!NOTE]
+> Groq's `llama-3.1-8b-instant` and `llama-3.3-70b-versatile` IDs are now Enterprise-only on free keys. The default uses `openai/gpt-oss-120b`, which is currently available and tool-capable. Stale hand-typed model IDs are migrated to the default on load.
 
 The right dock has a top switch between **AI COACH** and **MANUAL ENTRY** — the latter offers instant block/path/lift/book forms. The mobile drawer has the same **AI COACH / MANUAL BUILD** switch.
 
