@@ -47,6 +47,11 @@ const DOMAIN_ICONS = {
   career: 'briefcase', growth: 'sprout', community: 'users', leisure: 'sofa'
 };
 const ENERGY_ICONS = { peak: 'flame', steady: 'activity', low: 'battery-low' };
+const RECURRENCE = [
+  { id: 'once', label: 'ONE-TIME', icon: 'circle-dot' },
+  { id: 'daily', label: 'DAILY', icon: 'rotate-cw' },
+  { id: 'weekly', label: 'WEEKLY', icon: 'calendar-days' }
+];
 
 function modelField(provider, current, draftKey) {
   if (provider === 'pollinations') {
@@ -57,6 +62,12 @@ function modelField(provider, current, draftKey) {
   return `<select class="m-select" data-model-select="${draftKey}">
     ${!known && current ? `<option value="${esc(current)}">${esc(current)} (current / custom)</option>` : ''}
     ${options.map((model) => `<option value="${esc(model.id)}" ${model.id === current ? 'selected' : ''}>${esc(model.label)}</option>`).join('')}
+  </select>`;
+}
+
+function recurrenceSelect(current = 'once', draftKey = '') {
+  return `<select class="m-select" name="recurrence" ${draftKey ? `data-draft="${draftKey}"` : ''}>
+    ${RECURRENCE.map((item) => `<option value="${item.id}" ${current === item.id ? 'selected' : ''}>${item.label}</option>`).join('')}
   </select>`;
 }
 
@@ -307,6 +318,7 @@ function todayPanel(state, config) {
                 <div class="m-field"><label>Minutes</label><input class="m-input" name="durationMinutes" type="number" value="${block.durationMinutes || 30}"></div>
                 <div class="m-field"><label>Weight</label><input class="m-input" name="disciplineWeight" type="number" value="${block.disciplineWeight || 0}"></div>
               </div>
+              <div class="m-field"><label>Recurrence</label>${recurrenceSelect(block.recurrence || 'once')}</div>
               <div class="row"><button class="tap-btn" type="submit">${ic('save', 12)} SAVE</button><button type="button" class="tap-btn tap-btn--mini" data-action="block-edit-cancel">CANCEL</button></div>
             </form>
           </article>`;
@@ -324,6 +336,9 @@ function todayPanel(state, config) {
             <div class="m-block__meta">
               <span>${ic('clock-3', 11)} ${block.durationMinutes || 30} MIN</span>
               <span>${ic('target', 11)} ${block.disciplineWeight || 0} PTS AT STAKE</span>
+              ${block.recurrence && block.recurrence !== 'once'
+                ? `<span>${ic(RECURRENCE.find((r) => r.id === block.recurrence)?.icon || 'rotate-cw', 10)} ${esc((RECURRENCE.find((r) => r.id === block.recurrence) || RECURRENCE[0]).label)}</span>`
+                : ''}
               ${block.isRecoveryTask ? chip('RECOVERY', 'chip--volt') : ''}
             </div>
           </div>
@@ -372,6 +387,7 @@ function todayPanel(state, config) {
         <div class="m-field"><label>Minutes</label><input class="m-input" name="durationMinutes" type="number" value="30"></div>
         <div class="m-field"><label>Weight</label><input class="m-input" name="disciplineWeight" type="number" value="10"></div>
       </div>
+      <div class="m-field"><label>Recurrence</label>${recurrenceSelect('once', 'mBlockRecurrence')}</div>
       <button class="tap-btn m-submit" type="submit">+ ADD BLOCK</button>
     </form>
   </div>`;
@@ -577,6 +593,7 @@ function aiSheet(state, config) {
           <select class="m-select" name="domain">${DOMAINS.map((d) => `<option value="${d}">${d}</option>`).join('')}</select>
           <select class="m-select" name="energyWindow">${ENERGIES.map((e) => `<option value="${e}" ${e === config.currentEnergyLevel ? 'selected' : ''}>${e}</option>`).join('')}</select>
         </div>
+        ${recurrenceSelect('once', 'mQuickBlockRecurrence')}
         <button class="tap-btn" type="submit">${ic('plus', 13)} ADD BLOCK</button>
       </form>
       <form class="manual-form" data-form="m-quick-path">
@@ -757,7 +774,8 @@ function onClick(event) {
       ctx.updateBlock(form.dataset.id, {
         title: get('title'), domain: get('domain'), energyWindow: get('energyWindow'),
         durationMinutes: Number(get('durationMinutes')) || 30,
-        disciplineWeight: Number(get('disciplineWeight')) || 0
+        disciplineWeight: Number(get('disciplineWeight')) || 0,
+        recurrence: get('recurrence') || 'once'
       });
       editingBlock = null;
       break;
@@ -816,7 +834,8 @@ function onSubmit(event) {
       ctx.addBlock({
         title: get('title'), domain: get('domain'), energyWindow: get('energyWindow'),
         durationMinutes: Number(get('durationMinutes')) || 30,
-        disciplineWeight: Number(get('disciplineWeight')) || 10
+        disciplineWeight: Number(get('disciplineWeight')) || 10,
+        recurrence: get('recurrence') || 'once'
       });
       drafts.mBlockTitle = '';
       break;
@@ -860,7 +879,8 @@ function onSubmit(event) {
     case 'm-quick-block':
       ctx.addBlock({
         title: get('title'), domain: get('domain'), energyWindow: get('energyWindow'),
-        durationMinutes: 30, disciplineWeight: 10
+        durationMinutes: 30, disciplineWeight: 10,
+        recurrence: get('recurrence') || 'once'
       });
       drafts.mQuickBlock = '';
       break;

@@ -218,7 +218,8 @@ const ctx = {
       roadmapId: null,
       disciplineWeight: Number(payload.disciplineWeight) || 0,
       isRecoveryTask: false,
-      order: count + 1
+      order: count + 1,
+      recurrence: ['once', 'daily', 'weekly'].includes(payload.recurrence) ? payload.recurrence : 'once'
     });
     playClick();
     toastQuip('add', 'good');

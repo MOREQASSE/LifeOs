@@ -97,7 +97,8 @@ export const TOOL_DEFINITIONS = [
                 status: { type: 'string', enum: ['pending', 'active', 'completed', 'missed', 'locked'] },
                 roadmapId: str('Linked roadmap id.'),
                 disciplineWeight: num('Penalty weight.'),
-                isRecoveryTask: bool('Recovery tasks burn 15 debt instead of 10.')
+                isRecoveryTask: bool('Recovery tasks burn 15 debt instead of 10.'),
+                recurrence: { type: 'string', enum: ['once', 'daily', 'weekly'], description: 'once (default), daily or weekly rollover.' }
               },
               required: ['title']
             }
@@ -291,6 +292,7 @@ async function manageTodayBlocks(args = {}) {
           roadmapId: payload.roadmapId || null,
           disciplineWeight: Number(payload.disciplineWeight) ?? 10,
           isRecoveryTask: Boolean(payload.isRecoveryTask),
+          recurrence: ['once', 'daily', 'weekly'].includes(payload.recurrence) ? payload.recurrence : 'once',
           order: order++
         };
         created.push(block);

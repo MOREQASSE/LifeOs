@@ -307,7 +307,15 @@ export async function init() {
   return state;
 }
 
-/** A new day inherits the previous day's non-missed blocks as pending templates. */
+/** Monday-based week key, used to decide when weekly templates regenerate. */
+function weekKey(dateString) {
+  const date = new Date(`${dateString}T00:00:00Z`);
+  const mondayOffset = (date.getUTCDay() + 6) % 7;
+  date.setUTCDate(date.getUTCDate() - mondayOffset);
+  return date.toISOString().slice(0, 10);
+}
+
+/** New day: pending one-offs carry over, daily/weekly templates regenerate. */
 async function rolloverToday() {
   const today = todayStr();
   if (state.blocks.some((block) => block.date === today)) return;
@@ -317,7 +325,15 @@ async function rolloverToday() {
   const latest = days[days.length - 1];
   if (!latest) return;
   const templates = state.blocks
-    .filter((block) => block.date === latest && block.status !== 'missed')
+    .filter((block) => {
+      if (block.date !== latest) return false;
+      const recurrence = block.recurrence || 'once';
+      if (recurrence === 'daily') return true;
+      if (recurrence === 'weekly') return weekKey(latest) !== weekKey(today);
+      // One-time tasks only survive if still pending/active. Completed and
+      // missed one-offs are finished — they must not come back as new work.
+      return recurrence === 'once' && ['pending', 'active'].includes(block.status);
+    })
     .sort((a, b) => (a.order ?? 99) - (b.order ?? 99));
   if (!templates.length) return;
 
@@ -468,9 +484,9 @@ async function seed() {
     }
   ].map((rm) => ({ ...rm, progress: Math.round((rm.milestones.filter((m) => m.completed).length / rm.milestones.length) * 100) }));
 
-  const block = (id, title, domain, energyWindow, durationMinutes, status, weight, order, roadmapId = null, isRecoveryTask = false) => ({
+  const block = (id, title, domain, energyWindow, durationMinutes, status, weight, order, roadmapId = null, isRecoveryTask = false, recurrence = 'once') => ({
     id: `blk_${id}`, date: today, title, domain, energyWindow, durationMinutes, status,
-    roadmapId, disciplineWeight: weight, isRecoveryTask, order
+    roadmapId, disciplineWeight: weight, isRecoveryTask, order, recurrence
   });
 
   const blocks = [
@@ -480,8 +496,8 @@ async function seed() {
     block('seed_04', 'Structural mechanics lab report', 'academics', 'steady', 60, 'pending', 10, 4),
     block('seed_05', 'Design Patterns — chapter 03', 'reading', 'steady', 30, 'pending', 5, 5),
     block('seed_06', 'Club logistics sync (Tech Week)', 'community', 'steady', 30, 'pending', 5, 6, 'rm_tech_week'),
-    block('seed_07', 'Anki flashcards — Arabic vocab', 'growth', 'low', 20, 'pending', 5, 7),
-    block('seed_08', 'Vinyl listening session', 'leisure', 'low', 30, 'pending', 0, 8)
+    block('seed_07', 'Anki flashcards — Arabic vocab', 'growth', 'low', 20, 'pending', 5, 7, null, false, 'daily'),
+    block('seed_08', 'Vinyl listening session', 'leisure', 'low', 30, 'pending', 0, 8, null, false, 'weekly')
   ];
 
   const workout = (id, category, name, targetSets, targetReps, currentWeightKg) => ({

@@ -45,6 +45,11 @@ const DOMAIN_ICONS = {
   career: 'briefcase', growth: 'sprout', community: 'users', leisure: 'sofa'
 };
 const ENERGY_ICONS = { peak: 'flame', steady: 'activity', low: 'battery-low' };
+const RECURRENCE = [
+  { id: 'once', label: 'ONE-TIME', icon: 'circle-dot' },
+  { id: 'daily', label: 'DAILY', icon: 'rotate-cw' },
+  { id: 'weekly', label: 'WEEKLY', icon: 'calendar-days' }
+];
 const STATUS_META = {
   pending: { icon: 'circle-dashed', label: 'QUEUED', cls: 'chip--muted' },
   completed: { icon: 'circle-check', label: 'DONE', cls: 'chip--volt' },
@@ -113,6 +118,12 @@ function bodyShape(part, tag, attrs, stats) {
   return `<${tag} class="body-part" data-action="category-filter" data-value="${part}" style="--part-color:${stat.color}" ${attrs}>
     <title>${part.toUpperCase()} // ${stat.label} // ${stat.sets} SETS / 7D // LAST ${stat.last || 'NEVER'}</title>
   </${tag}>`;
+}
+
+function recurrenceSelect(current = 'once', draftKey = '') {
+  return `<select name="recurrence" ${draftKey ? `data-draft="${draftKey}"` : ''}>
+    ${RECURRENCE.map((item) => `<option value="${item.id}" ${current === item.id ? 'selected' : ''}>${item.label}</option>`).join('')}
+  </select>`;
 }
 
 function bodyGroup(part, inner, stats) {
@@ -485,6 +496,7 @@ function blockCard(block, energy) {
             <div class="field"><label>Minutes</label><input name="durationMinutes" type="number" value="${block.durationMinutes || 30}"></div>
             <div class="field"><label>Weight</label><input name="disciplineWeight" type="number" value="${block.disciplineWeight || 0}"></div>
           </div>
+          <div class="field"><label>Recurrence</label>${recurrenceSelect(block.recurrence || 'once')}</div>
           <div class="row"><button class="btn btn--sm btn--primary" type="submit">${ic('save', 11)} SAVE</button><button type="button" class="btn btn--sm" data-action="block-edit-cancel">CANCEL</button></div>
         </form>
       </div>
@@ -507,6 +519,9 @@ function blockCard(block, energy) {
       <div class="block-toprow">
         <span class="block-domain">${ic(DOMAIN_ICONS[block.domain] || 'circle', 12)} ${esc(block.domain.toUpperCase())}</span>
         <span class="chip chip--${block.energyWindow}">${ic(ENERGY_ICONS[block.energyWindow] || 'zap', 10)} ${esc(block.energyWindow.toUpperCase())}</span>
+        ${block.recurrence && block.recurrence !== 'once'
+          ? `<span class="chip chip--muted">${ic(RECURRENCE.find((r) => r.id === block.recurrence)?.icon || 'rotate-cw', 9)} ${esc((RECURRENCE.find((r) => r.id === block.recurrence) || RECURRENCE[0]).label)}</span>`
+          : ''}
         ${block.domain === 'leisure' && block.status === 'locked' ? `<span class="lock-flag">${ic('lock', 10)} LOCKED</span>` : ''}
       </div>
       <h3 class="block-title">${esc(block.title)}</h3>
@@ -625,6 +640,7 @@ function center(state, config) {
         <div class="field"><label>Energy</label><select name="energyWindow">${ENERGIES.map((e) => `<option value="${e}" ${e === addEnergy ? 'selected' : ''}>${e}</option>`).join('')}</select></div>
         <div class="field"><label>Minutes</label><input name="durationMinutes" type="number" min="5" value="30"></div>
         <div class="field"><label>Weight</label><input name="disciplineWeight" type="number" min="0" value="10"></div>
+        <div class="field"><label>Recurrence</label>${recurrenceSelect('once', 'addBlockRecurrence')}</div>
         <button class="btn btn--primary" type="submit">${ic('plus', 12)} ADD BLOCK</button>
       </div>
     </form>
@@ -846,6 +862,7 @@ function dock(state, config) {
           <div class="field"><label>Domain</label><select name="domain">${DOMAINS.map((d) => `<option value="${d}">${d}</option>`).join('')}</select></div>
           <div class="field"><label>Energy</label><select name="energyWindow">${ENERGIES.map((e) => `<option value="${e}" ${e === config.currentEnergyLevel ? 'selected' : ''}>${e}</option>`).join('')}</select></div>
         </div>
+        <div class="field"><label>Recurrence</label>${recurrenceSelect('once', 'dockBlockRecurrence')}</div>
         <button class="btn btn--primary btn--block" type="submit">${ic('plus', 12)} ADD BLOCK</button>
       </form>
       <form class="dock-form" data-form="dock-path">
@@ -1149,7 +1166,8 @@ function onSubmit(event) {
       ctx.addBlock({
         title: get('title'), domain: get('domain'), energyWindow: get('energyWindow'),
         durationMinutes: Number(get('durationMinutes')) || 30,
-        disciplineWeight: Number(get('disciplineWeight')) || 0
+        disciplineWeight: Number(get('disciplineWeight')) || 0,
+        recurrence: get('recurrence') || 'once'
       });
       drafts.blockTitle = '';
       break;
@@ -1191,7 +1209,8 @@ function onSubmit(event) {
       ctx.updateBlock(form.dataset.id, {
         title: get('title'), domain: get('domain'), energyWindow: get('energyWindow'),
         durationMinutes: Number(get('durationMinutes')) || 30,
-        disciplineWeight: Number(get('disciplineWeight')) || 0
+        disciplineWeight: Number(get('disciplineWeight')) || 0,
+        recurrence: get('recurrence') || 'once'
       });
       editingBlock = null;
       break;
@@ -1226,7 +1245,8 @@ function onSubmit(event) {
     case 'dock-block':
       ctx.addBlock({
         title: get('title'), domain: get('domain'), energyWindow: get('energyWindow'),
-        durationMinutes: 30, disciplineWeight: 10
+        durationMinutes: 30, disciplineWeight: 10,
+        recurrence: get('recurrence') || 'once'
       });
       drafts.dockBlock = '';
       break;
