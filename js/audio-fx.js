@@ -131,11 +131,7 @@ export function playBlackhole() {
 }
 
 /** Full-screen gravitational-collapse sequence. Resolves when the void clears. */
-export function blackholeEffect({ labels = [], onPeak } = {}) {
-  const escape = (value) => String(value ?? '').replace(/[&<>"']/g, (char) => ({
-    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
-  }[char]));
-
+export function blackholeEffect({ onPeak } = {}) {
   return new Promise((resolve) => {
     if (reducedMotion) {
       setTimeout(() => { if (typeof onPeak === 'function') onPeak(); resolve(); }, 120);
@@ -145,28 +141,52 @@ export function blackholeEffect({ labels = [], onPeak } = {}) {
     const overlay = document.createElement('div');
     overlay.className = 'blackhole-overlay';
 
-    const source = labels.length ? labels : ['EVERYTHING'];
-    const kinds = ['task', 'workout', 'book', 'roadmap'];
-    let items = '';
-    let streaks = '';
-    for (let index = 0; index < 46; index += 1) {
-      const x = Math.round(Math.random() * window.innerWidth);
-      const y = Math.round(Math.random() * window.innerHeight);
-      const dx = Math.round(window.innerWidth / 2 - x);
-      const dy = Math.round(window.innerHeight / 2 - y);
-      const delay = (Math.random() * 0.9).toFixed(2);
-      const duration = (1.2 + Math.random() * 1.1).toFixed(2);
-      const spin = Math.round(360 + Math.random() * 1080);
-      const angle = Math.round(Math.random() * 180);
-      const label = source[index % source.length];
-      const kind = kinds[index % kinds.length];
-      items += `<div class="bh-item bh-item--${kind}" style="--x:${x}px;--y:${y}px;--dx:${dx}px;--dy:${dy}px;--delay:${delay}s;--dur:${duration}s;--spin:${spin}deg">${escape(label)}</div>`;
-      if (index % 2 === 0) {
-        streaks += `<div class="bh-streak" style="--x:${x}px;--y:${y}px;--angle:${angle}deg;--delay:${delay}s;--dur:${duration}s"></div>`;
-      }
+    // Pluck the REAL cards out of their real positions — no fake cutscene props.
+    const selectors = [
+      '.block-card', '.m-block', '.workout-card', '.exercise-m',
+      '.book-card', '.book-m', '.roadmap-card', '.roadmap-m',
+      '.mission', '.hero-mission'
+    ];
+    const sources = [];
+    for (const selector of selectors) {
+      document.querySelectorAll(selector).forEach((node) => {
+        if (sources.length >= 40) return;
+        const rect = node.getBoundingClientRect();
+        if (rect.width < 24 || rect.height < 24) return;
+        sources.push({ node, rect });
+      });
     }
 
+    const centerX = window.innerWidth / 2;
+    const centerY = window.innerHeight / 2;
+    const ghosts = [];
+    let streaks = '';
+
+    sources.forEach(({ node, rect }, index) => {
+      const ghost = node.cloneNode(true);
+      ghost.classList.add('bh-ghost');
+      ghost.removeAttribute('id');
+      ghost.querySelectorAll('[id]').forEach((child) => child.removeAttribute('id'));
+      const dx = Math.round(centerX - (rect.left + rect.width / 2));
+      const dy = Math.round(centerY - (rect.top + rect.height / 2));
+      const delay = (index * 0.035 + Math.random() * 0.12).toFixed(2);
+      const duration = (1.45 + Math.random() * 0.85).toFixed(2);
+      const spin = Math.round(360 + Math.random() * 900);
+      ghost.style.cssText = `position:fixed;left:${rect.left}px;top:${rect.top}px;width:${rect.width}px;height:${rect.height}px;margin:0;` +
+        `--dx:${dx}px;--dy:${dy}px;--delay:${delay}s;--dur:${duration}s;` +
+        `--spin:${spin}deg;--spin1:${Math.round(spin * 0.18)}deg;--spin2:${Math.round(spin * 0.62)}deg;`;
+
+      const x = Math.round(rect.left + rect.width / 2);
+      const y = Math.round(rect.top + rect.height / 2);
+      const angle = Math.round(Math.atan2(dy, dx) * 180 / Math.PI);
+      streaks += `<div class="bh-streak" style="--x:${x}px;--y:${y}px;--angle:${angle}deg;--delay:${delay}s;--dur:${duration}s"></div>`;
+
+      ghosts.push({ ghost, node });
+      node.style.visibility = 'hidden';
+    });
+
     overlay.innerHTML = `
+      <div class="bh-vignette"></div>
       <div class="bh-grid"></div>
       <div class="bh-starfield"></div>
       <div class="bh-ring bh-ring--outer"></div>
@@ -174,10 +194,10 @@ export function blackholeEffect({ labels = [], onPeak } = {}) {
       <div class="bh-ring bh-ring--inner"></div>
       <div class="bh-lens"></div>
       ${streaks}
-      ${items}
       <div class="bh-core"></div>
       <div class="bh-flash"></div>
       <div class="bh-caption">GONE. ALL OF IT. EVEN THE EMBARRASSING PART.</div>`;
+    ghosts.forEach(({ ghost }) => overlay.appendChild(ghost));
     document.body.appendChild(overlay);
 
     let peaked = false;
@@ -186,6 +206,7 @@ export function blackholeEffect({ labels = [], onPeak } = {}) {
     setTimeout(peak, 2600);
     setTimeout(() => {
       clearTimeout(peakTimer);
+      ghosts.forEach(({ node }) => { if (node.isConnected) node.style.visibility = ''; });
       overlay.remove();
       resolve();
     }, 2850);

@@ -289,7 +289,8 @@ a { color: inherit; }
 .annihilate-btn:active { transform: translate(4px, 4px); box-shadow: none; }
 @keyframes fadeIn { from { opacity: 0; } }
 
-.blackhole-overlay { position: fixed; inset: 0; z-index: 9999; overflow: hidden; background: #000; pointer-events: none; }
+.blackhole-overlay { position: fixed; inset: 0; z-index: 9999; overflow: hidden; background: transparent; pointer-events: none; }
+.bh-vignette { position: absolute; inset: 0; z-index: 1; background: radial-gradient(circle at 50% 50%, transparent 24%, rgba(13,13,13,.38) 78%, rgba(13,13,13,.62) 100%); }
 .bh-grid { position: absolute; inset: -60%; background-image: linear-gradient(rgba(155, 120, 255, .22) 1px, transparent 1px), linear-gradient(90deg, rgba(155, 120, 255, .22) 1px, transparent 1px); background-size: 46px 46px; transform-origin: center; animation: bhWarp 2.7s cubic-bezier(.4, 0, .2, 1) forwards; }
 .bh-starfield { position: absolute; inset: -20%; background-image: radial-gradient(2px 2px at 20% 30%, #fff, transparent), radial-gradient(2px 2px at 70% 18%, #cbd5ff, transparent), radial-gradient(2px 2px at 45% 78%, #fff, transparent), radial-gradient(2px 2px at 84% 62%, #fff, transparent), radial-gradient(2px 2px at 12% 86%, #b48cff, transparent), radial-gradient(2px 2px at 58% 44%, #fff, transparent); background-size: 220px 220px, 310px 310px, 270px 270px, 340px 340px, 290px 290px, 360px 360px; animation: bhStars 2.5s linear forwards; }
 .bh-ring { position: absolute; left: 50%; top: 50%; width: 34vmax; height: 34vmax; margin: -17vmax 0 0 -17vmax; border-radius: 50%; background: conic-gradient(from 0deg, transparent 0 20deg, #b48cff 42deg, #5bc8ff 78deg, #fff 110deg, #ffb020 145deg, transparent 180deg 220deg, #d8ff3e 260deg, transparent 320deg); filter: blur(9px); opacity: .9; animation: bhSpin 2.6s cubic-bezier(.3, 0, .2, 1) forwards; }
@@ -297,11 +298,23 @@ a { color: inherit; }
 .bh-ring--outer { width: 54vmax; height: 54vmax; margin: -27vmax 0 0 -27vmax; background: conic-gradient(from 120deg, transparent 0 60deg, rgba(180, 140, 255, .7) 110deg, transparent 170deg 230deg, rgba(91, 200, 255, .6) 280deg, transparent 340deg); filter: blur(22px); opacity: .55; animation-duration: 2.8s; }
 .bh-core { position: absolute; left: 50%; top: 50%; width: 16vmax; height: 16vmax; margin: -8vmax 0 0 -8vmax; border-radius: 50%; background: radial-gradient(circle at 50% 50%, #000 0 54%, #050014 58%, #1b0033 63%, #000 72%); box-shadow: 0 0 0 2px rgba(255,255,255,.35), 0 0 60px 20px rgba(180,140,255,.45), inset 0 0 70px 30px #000; animation: bhCore 2.7s cubic-bezier(.55, 0, .15, 1) forwards; }
 .bh-lens { position: absolute; left: 50%; top: 50%; width: 26vmax; height: 26vmax; margin: -13vmax 0 0 -13vmax; border-radius: 50%; border: 1px solid rgba(255,255,255,.4); box-shadow: 0 0 0 1px rgba(180,140,255,.3), 0 0 0 2px rgba(91,200,255,.2), 0 0 40px rgba(255,255,255,.2); animation: bhLens 2.5s ease-in forwards; }
-.bh-item { position: absolute; left: var(--x); top: var(--y); max-width: 260px; border: 3px solid var(--ink-primary); background: var(--bg-panel); color: var(--ink-primary); box-shadow: var(--shadow-hard); padding: 7px 10px; font-family: var(--font-mono); font-size: 10px; font-weight: 800; text-transform: uppercase; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; animation: bhSuck var(--dur) cubic-bezier(.5, 0, .75, .2) var(--delay) forwards; }
-.bh-item--workout { background: var(--energy-peak); }
-.bh-item--book { background: var(--accent-violet); }
-.bh-item--roadmap { background: var(--accent-volt); }
-.bh-item--task { background: var(--accent-cyan); }
+.bh-grid, .bh-starfield { z-index: 1; }
+.bh-ring { z-index: 3; }
+.bh-lens { z-index: 4; }
+.bh-core { z-index: 5; }
+.bh-flash { z-index: 6; }
+.bh-caption { z-index: 7; }
+.bh-streak { z-index: 2; }
+.bh-ghost {
+  position: fixed;
+  z-index: 2;
+  pointer-events: none;
+  overflow: hidden;
+  box-shadow: var(--shadow-hard);
+  animation: bhSuck var(--dur) cubic-bezier(.5, 0, .75, .2) var(--delay) forwards;
+  will-change: transform, opacity;
+}
+.bh-ghost * { pointer-events: none; }
 .bh-streak { position: absolute; left: var(--x); top: var(--y); width: 2px; height: 80px; background: linear-gradient(transparent, #fff, transparent); transform-origin: top center; transform: rotate(var(--angle)); opacity: .7; animation: bhStreak var(--dur) linear var(--delay) forwards; }
 .bh-flash { position: absolute; inset: 0; background: #fff; opacity: 0; animation: bhFlash 2.7s ease-in forwards; }
 .bh-caption { position: absolute; left: 0; right: 0; bottom: 8%; text-align: center; font-family: var(--font-mono); font-size: 11px; letter-spacing: .28em; text-transform: uppercase; color: #fff; opacity: .8; animation: bhCaption 2.7s ease-in-out forwards; }
@@ -310,7 +323,12 @@ a { color: inherit; }
 @keyframes bhSpin { 0% { transform: rotate(0) scale(.6); opacity: .9; } 70% { transform: rotate(760deg) scale(1.6); opacity: 1; } 100% { transform: rotate(1080deg) scale(4); opacity: 0; } }
 @keyframes bhCore { 0% { transform: scale(.05); } 40% { transform: scale(.75); } 75% { transform: scale(4.5); } 100% { transform: scale(16); } }
 @keyframes bhLens { 0% { transform: scale(.2); opacity: .9; } 100% { transform: scale(5); opacity: 0; } }
-@keyframes bhSuck { 0% { transform: translate(0, 0) rotate(0) scale(1); opacity: 1; } 70% { opacity: 1; } 100% { transform: translate(var(--dx), var(--dy)) rotate(var(--spin)) scale(.02); opacity: 0; } }
+@keyframes bhSuck {
+  0%   { transform: translate(0, 0) rotate(0deg) scale(1) skewX(0deg); opacity: 1; }
+  35%  { transform: translate(calc(var(--dx) * .2), calc(var(--dy) * .2)) rotate(var(--spin1)) scale(.92) skewX(7deg); opacity: 1; }
+  70%  { transform: translate(calc(var(--dx) * .68), calc(var(--dy) * .68)) rotate(var(--spin2)) scale(.45) skewX(-12deg); opacity: .95; }
+  100% { transform: translate(var(--dx), var(--dy)) rotate(var(--spin)) scale(.02) skewX(0deg); opacity: 0; }
+}
 @keyframes bhStreak { 0% { transform: rotate(var(--angle)) scaleY(.2); opacity: 0; } 30% { opacity: .9; } 100% { transform: rotate(var(--angle)) scaleY(4); opacity: 0; } }
 @keyframes bhFlash { 0%, 78% { opacity: 0; } 88% { opacity: .85; } 100% { opacity: 0; } }
 @keyframes bhCaption { 0%, 20% { opacity: 0; } 35%, 75% { opacity: .85; } 100% { opacity: 0; } }

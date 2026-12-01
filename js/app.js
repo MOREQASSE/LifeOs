@@ -145,14 +145,7 @@ function requestAnnihilation() {
   modal.addEventListener('click', (event) => { if (event.target === modal) close(); });
   modal.querySelector('[data-annihilate="confirm"]').addEventListener('click', async () => {
     close();
-    const state = getState();
-    const labels = [
-      ...state.blocks.map((block) => block.title),
-      ...state.workouts.map((workout) => workout.name),
-      ...state.books.map((book) => book.title),
-      ...state.roadmaps.map((roadmap) => roadmap.title)
-    ].filter(Boolean).slice(0, 60);
-    await blackholeEffect({ labels, onPeak: () => { annihilate(); } });
+    await blackholeEffect({ onPeak: () => { annihilate(); } });
     toast('SINGULARITY COMPLETE // UNDER THE LEDGER', 'bad');
   });
 }
