@@ -45,6 +45,75 @@ export async function addBook({ title, language } = {}) {
   return record;
 }
 
+/** Live, debounced-style lookup returning up to four normalized suggestions. */
+export async function searchBookSuggestions(query) {
+  const title = String(query || '').trim();
+  if (title.length < 2) return [];
+  const wantsArabic = ARABIC.test(title);
+
+  let items = [];
+  try {
+    const params = new URLSearchParams({ q: title, maxResults: '4' });
+    const key = getConfig().googleBooksKey;
+    if (key) params.set('key', key);
+    const data = await fetchJson(`${GOOGLE_ENDPOINT}?${params}`);
+    const raw = data.items || [];
+    const ordered = wantsArabic
+      ? [...raw].sort((a, b) => {
+          const aAr = ARABIC.test(a.volumeInfo?.title || '') ? 1 : 0;
+          const bAr = ARABIC.test(b.volumeInfo?.title || '') ? 1 : 0;
+          return bAr - aAr;
+        })
+      : raw;
+    items = ordered.slice(0, 4).map((item) => {
+      const info = item.volumeInfo || {};
+      return {
+        title: info.title || title,
+        authors: info.authors || [],
+        coverUrl: https(info.imageLinks?.thumbnail || info.imageLinks?.smallThumbnail),
+        pageCount: Number(info.pageCount) || null,
+        language: detectLanguage(info.title || title, null, info.language),
+        sourceApi: 'google_books'
+      };
+    });
+  } catch (_) { /* fall through to Open Library */ }
+
+  if (!items.length) {
+    try {
+      const data = await fetchJson(`${OPEN_LIBRARY_ENDPOINT}?${new URLSearchParams({ title, limit: '4' })}`);
+      items = (data.docs || []).slice(0, 4).map((doc) => ({
+        title: doc.title || title,
+        authors: (doc.author_name || []).slice(0, 4),
+        coverUrl: doc.cover_i ? `https://covers.openlibrary.org/b/id/${doc.cover_i}-M.jpg` : null,
+        pageCount: Number(doc.number_of_pages_median) || null,
+        language: detectLanguage(doc.title || title, null, (doc.language || [])[0]),
+        sourceApi: 'open_library'
+      }));
+    } catch (_) { /* offline — no suggestions */ }
+  }
+  return items;
+}
+
+/** Insert a user-picked suggestion directly, keeping its cover metadata. */
+export async function addBookWithMetadata(suggestion = {}) {
+  const title = String(suggestion.title || '').trim();
+  if (!title) throw new Error('Suggestion has no title.');
+  const record = {
+    id: uid('bk'),
+    title,
+    authors: Array.isArray(suggestion.authors) ? suggestion.authors : [],
+    language: detectLanguage(title, suggestion.language),
+    coverUrl: https(suggestion.coverUrl),
+    pageCount: Number(suggestion.pageCount) || null,
+    pagesRead: 0,
+    status: 'reading',
+    sourceApi: suggestion.sourceApi || 'manual',
+    cachedAt: new Date().toISOString()
+  };
+  await upsert('books', record);
+  return record;
+}
+
 export async function updateBook(id, patch = {}) {
   const book = getRecord('books', id);
   if (!book) return null;

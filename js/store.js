@@ -57,6 +57,7 @@ export const DEFAULT_CONFIG = Object.freeze({
     openrouter: 'meta-llama/llama-3.3-70b-instruct'
   },
   googleBooksKey: '',
+  workoutCategories: ['chest', 'biceps', 'triceps', 'shoulders', 'back', 'abs', 'legs', 'cardio'],
   uiMode: 'auto',
   soundEnabled: true,
   reducedMotion: false,
@@ -157,6 +158,10 @@ function loadConfig() {
         migrated = true;
       }
     }
+    cfg.workoutCategories = [...new Set([
+      ...DEFAULT_CONFIG.workoutCategories,
+      ...(Array.isArray(cfg.workoutCategories) ? cfg.workoutCategories : [])
+    ])].filter(Boolean);
     if (migrated) localStorage.setItem(CONFIG_KEY, JSON.stringify(cfg));
     return cfg;
   } catch (error) {
@@ -174,6 +179,21 @@ export function subscribe(fn) {
 
 export function getState() { return state; }
 export function getConfig() { return clone(config); }
+
+/** Registered workout categories survive deletion of every exercise inside them. */
+export function getWorkoutCategories() {
+  const registered = Array.isArray(config.workoutCategories) ? config.workoutCategories : [];
+  const inUse = state.workouts.map((workout) => workout.category).filter(Boolean);
+  return [...new Set([...registered, ...inUse])]
+    .sort((a, b) => String(a).localeCompare(String(b)));
+}
+
+export function addWorkoutCategory(name) {
+  const clean = String(name || '').trim().toLowerCase();
+  if (!clean) return;
+  const current = Array.isArray(config.workoutCategories) ? config.workoutCategories : [];
+  if (!current.includes(clean)) saveConfig({ workoutCategories: [...current, clean] });
+}
 
 function emit() {
   if (silentDepth > 0) return;

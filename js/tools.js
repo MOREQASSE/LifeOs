@@ -5,7 +5,7 @@
 
 import {
   getState, getRecord, upsert, upsertMany, removeRecord,
-  batch, uid, todayStr
+  batch, uid, todayStr, addWorkoutCategory
 } from './store.js';
 import { rerouteDay, applyDisciplineAction } from './discipline.js';
 import { addBook } from './books-api.js';
@@ -339,6 +339,7 @@ async function manageWorkout(args = {}) {
       notes: data.notes || '', lastPerformed: null, history: []
     };
     await upsert('workouts', record);
+    addWorkoutCategory(category);
     return { ...summary('Exercise created', record), category };
   }
   const target = findExercise(data, args.category);

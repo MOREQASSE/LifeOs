@@ -5,9 +5,10 @@
 
 import {
   getState, getConfig, saveConfig, todayStr, PROVIDERS,
-  PROVIDER_MODELS, fetchProviderModels
+  PROVIDER_MODELS, fetchProviderModels, getWorkoutCategories
 } from './store.js';
 import { testProviderConnection } from './ai-adapter.js';
+import { searchBookSuggestions } from './books-api.js';
 
 const ENERGIES = ['peak', 'steady', 'low'];
 const DOMAINS = ['academics', 'training', 'reading', 'career', 'growth', 'community', 'leisure'];
@@ -18,9 +19,14 @@ let ctx = null;
 let activeDomain = 'all';
 let activeCategory = 'all';
 let editingRoadmap = null;
+let editingBlock = null;
+let editingWorkout = null;
+let editingBook = null;
 let addEnergy = 'peak';
 let dockView = 'ai';
 let charts = [];
+let bookSearchTimer = null;
+let bookSuggestions = [];
 const drafts = {};
 
 /* -------------------------------- helpers -------------------------------- */
@@ -82,6 +88,26 @@ function bodyPartStats(state) {
   return result;
 }
 
+function headStats(state) {
+  const since = Date.now() - 7 * 86400000;
+  const domains = ['academics', 'reading', 'career'];
+  const counts = { academics: 0, reading: 0, career: 0 };
+  for (const block of state.blocks) {
+    if (!domains.includes(block.domain) || block.status !== 'completed') continue;
+    if (new Date(block.date).getTime() >= since) counts[block.domain] += 1;
+  }
+  const total = Object.values(counts).reduce((sum, value) => sum + value, 0);
+  const level = total <= 0 ? 0 : total < 3 ? 1 : total < 6 ? 2 : total < 10 ? 3 : 4;
+  return {
+    sets: total,
+    last: null,
+    level,
+    counts,
+    label: `${BODY_LEVELS[level].label} // A${counts.academics} R${counts.reading} C${counts.career}`,
+    color: BODY_LEVELS[level].color
+  };
+}
+
 function bodyShape(part, tag, attrs, stats) {
   const stat = stats[part];
   return `<${tag} class="body-part" data-action="category-filter" data-value="${part}" style="--part-color:${stat.color}" ${attrs}>
@@ -99,6 +125,7 @@ function bodyGroup(part, inner, stats) {
 
 function renderBodyMap(state) {
   const stats = bodyPartStats(state);
+  const head = headStats(state);
   const total = BODY_PARTS.reduce((sum, part) => sum + stats[part].sets, 0);
   return `
     ${sectionHead('person-standing', 'Training body map', `<span class="section-count">${total} SETS / 7D</span>`)}
@@ -109,9 +136,13 @@ function renderBodyMap(state) {
           <path class="body-detail" d="M30 42 Q50 35 70 42 M29 74 Q50 82 71 74" />
         `, stats)}
         <g class="body-base" pointer-events="none">
-          <ellipse cx="50" cy="11" rx="8.5" ry="10" />
           <path d="M44 18 Q50 21 56 18 L57 30 Q50 34 43 30 Z" />
           <path d="M31 28 C22 29 17 37 18 46 C19 55 20 66 20 78 C20 89 21 98 23 103 C25 106 29 104 30 99 L31 76 L36 97 L37 122 C37 134 38 150 38 162 C38 168 42 170 45 165 L48 130 L52 130 L55 165 C58 170 62 168 62 162 C62 150 63 134 63 122 L64 97 L69 76 L70 99 C71 104 75 106 77 103 C79 98 80 89 80 78 C80 66 81 55 82 46 C83 37 78 29 69 28 Q50 24 31 28 Z" />
+        </g>
+        <g class="body-part-group" data-action="domain-filter" data-value="mind" style="--part-color:${head.color}">
+          <title>HEAD // MIND // ${esc(head.label)} // ${head.sets} COMPLETED TASKS / 7D</title>
+          <ellipse class="body-part" cx="50" cy="11" rx="8.5" ry="10" />
+          <path class="body-detail" d="M43 10 Q50 6 57 10" />
         </g>
         ${bodyGroup('shoulders', `
           <path class="body-part" d="M28 29 C20 30 15 38 17 46 C19 52 26 51 31 45 C34 40 34 32 28 29 Z" />
@@ -236,6 +267,37 @@ function currentAiSettings() {
     apiKey: root?.querySelector('[data-draft="apiKey"]')?.value.trim() || '',
     googleBooksKey: root?.querySelector('[data-draft="googleKey"]')?.value.trim() || ''
   };
+}
+
+function renderBookSuggestions(box, results) {
+  bookSuggestions = results;
+  if (!results.length) { box.hidden = true; box.innerHTML = ''; return; }
+  box.hidden = false;
+  box.innerHTML = results.map((suggestion, index) => `
+    <button type="button" class="book-suggestion" data-action="book-suggest" data-index="${index}">
+      ${suggestion.coverUrl
+        ? `<img class="book-suggestion__cover" src="${esc(suggestion.coverUrl)}" alt="" referrerpolicy="no-referrer">`
+        : `<span class="book-suggestion__cover book-suggestion__cover--empty">${ic('book-open', 14)}</span>`}
+      <span class="book-suggestion__text">
+        <strong>${esc(suggestion.title)}</strong>
+        <small>${esc((suggestion.authors || []).join(', ') || 'UNKNOWN AUTHOR')} // ${esc(suggestion.sourceApi)}</small>
+      </span>
+    </button>`).join('');
+}
+
+async function runBookSearch(value) {
+  const box = root?.querySelector('[data-book-suggestions]');
+  if (!box) return;
+  if (String(value || '').trim().length < 2) { renderBookSuggestions(box, []); return; }
+  renderBookSuggestions(box, await searchBookSuggestions(value));
+}
+
+function onInput(event) {
+  const node = event.target;
+  if (node.dataset?.role !== 'book-search') return;
+  clearTimeout(bookSearchTimer);
+  const value = node.value;
+  bookSearchTimer = setTimeout(() => runBookSearch(value), 280);
 }
 
 async function refreshModelOptions(provider, draftKey) {
@@ -392,6 +454,7 @@ function rail(state, config) {
       ${sectionHead('layers-3', 'Domain lanes')}
       <div class="nav-list">
         <button class="nav-item ${activeDomain === 'all' ? 'is-active' : ''}" data-action="domain-filter" data-value="all">${ic('layout-grid', 13)}<span>ALL LANES</span><span class="nav-count">${today.length}</span></button>
+        <button class="nav-item ${activeDomain === 'mind' ? 'is-active' : ''}" data-action="domain-filter" data-value="mind">${ic('brain', 13)}<span>MIND LANES</span><span class="nav-count">${today.filter((b) => ['academics', 'reading', 'career'].includes(b.domain)).length}</span></button>
         ${counts.map(({ domain, count }) => `<button class="nav-item ${activeDomain === domain ? 'is-active' : ''}" data-action="domain-filter" data-value="${domain}">${ic(DOMAIN_ICONS[domain], 13)}<span>${esc(domain)}</span><span class="nav-count">${count}</span></button>`).join('')}
       </div>
     </section>
@@ -408,6 +471,25 @@ function rail(state, config) {
 }
 
 function blockCard(block, energy) {
+  if (editingBlock === block.id) {
+    return `<article class="block-card is-editing">
+      <div class="domain-strip domain-${esc(block.domain)}"></div>
+      <div class="block-card__body">
+        <form class="entity-edit" data-form="block-edit" data-id="${esc(block.id)}">
+          <div class="field"><label>Title</label><input name="title" value="${esc(block.title)}"></div>
+          <div class="form-row">
+            <div class="field"><label>Domain</label><select name="domain">${DOMAINS.map((d) => `<option value="${d}" ${block.domain === d ? 'selected' : ''}>${d}</option>`).join('')}</select></div>
+            <div class="field"><label>Energy</label><select name="energyWindow">${ENERGIES.map((e) => `<option value="${e}" ${block.energyWindow === e ? 'selected' : ''}>${e}</option>`).join('')}</select></div>
+          </div>
+          <div class="form-row">
+            <div class="field"><label>Minutes</label><input name="durationMinutes" type="number" value="${block.durationMinutes || 30}"></div>
+            <div class="field"><label>Weight</label><input name="disciplineWeight" type="number" value="${block.disciplineWeight || 0}"></div>
+          </div>
+          <div class="row"><button class="btn btn--sm btn--primary" type="submit">${ic('save', 11)} SAVE</button><button type="button" class="btn btn--sm" data-action="block-edit-cancel">CANCEL</button></div>
+        </form>
+      </div>
+    </article>`;
+  }
   const matched = block.energyWindow === energy;
   const classes = [
     'block-card',
@@ -457,6 +539,7 @@ function blockCard(block, energy) {
             ? `<button class="icon-btn icon-btn--go" data-action="block-complete" data-id="${esc(block.id)}" title="Complete block">${ic('check', 14)}</button>
                <button class="icon-btn icon-btn--bad" data-action="block-miss" data-id="${esc(block.id)}" title="Mark missed">${ic('x', 14)}</button>`
             : `<span class="chip ${status.cls}">${ic(status.icon, 10)} ${status.label}</span>`}
+          <button class="icon-btn" data-action="block-edit" data-id="${esc(block.id)}" title="Edit block">${ic('pencil', 12)}</button>
           <button class="icon-btn" data-action="block-delete" data-id="${esc(block.id)}" title="Delete block">${ic('trash-2', 13)}</button>
         </div>
       </div>
@@ -466,7 +549,12 @@ function blockCard(block, energy) {
 
 function center(state, config) {
   const blocks = todayBlocks(state);
-  const visible = activeDomain === 'all' ? blocks : blocks.filter((b) => b.domain === activeDomain);
+  const MIND_DOMAINS = ['academics', 'reading', 'career'];
+  const visible = activeDomain === 'all'
+    ? blocks
+    : activeDomain === 'mind'
+      ? blocks.filter((b) => MIND_DOMAINS.includes(b.domain))
+      : blocks.filter((b) => b.domain === activeDomain);
   const mission = pickMission(state, config);
   const mismatch = mission ? '' : 'chip--muted';
 
@@ -489,7 +577,7 @@ function center(state, config) {
     <div class="today-head" id="today-section" data-region="today-head">
       <div>
         <h1>${ic('layout-dashboard', 22)} TODAY <em>COMMAND</em></h1>
-        <div class="today-sub">${ic('circle-check', 10)} ${blocks.filter((b) => b.status === 'completed').length}/${blocks.length} BLOCKS CLOSED // ${activeDomain === 'all' ? 'ALL LANES' : esc(activeDomain.toUpperCase())}</div>
+        <div class="today-sub">${ic('circle-check', 10)} ${blocks.filter((b) => b.status === 'completed').length}/${blocks.length} BLOCKS CLOSED // ${activeDomain === 'all' ? 'ALL LANES' : activeDomain === 'mind' ? 'MIND LANES' : esc(activeDomain.toUpperCase())}</div>
       </div>
       <div class="row">
         <button class="btn btn--primary" data-action="reroute" title="Re-rank pending blocks by deadline, discipline weight and current energy; overflow Low-energy work past a 7h day cap gets pushed to tomorrow.">${ic('route', 13)} REROUTE DAY</button>
@@ -609,9 +697,7 @@ function renderRoadmaps(state) {
 }
 
 function categorySelect(state, draftKey) {
-  const categories = [...new Set(state.workouts.map((workout) => workout.category))]
-    .filter(Boolean)
-    .sort((a, b) => String(a).localeCompare(String(b)));
+  const categories = getWorkoutCategories();
   return `<select name="category" data-draft="${draftKey}" data-change="wo-category">
     ${categories.map((category) => `<option value="${esc(category)}">${esc(String(category).toUpperCase())}</option>`).join('')}
     <option value="__new__">＋ ADD NEW CATEGORY</option>
@@ -629,17 +715,33 @@ function resolveCategory(data) {
 }
 
 function renderCategoryChips(state) {
-  const categories = ['all', ...new Set(state.workouts.map((w) => w.category))];
+  const categories = ['all', ...getWorkoutCategories()];
   return categories.map((category) => `<button class="category-chip ${activeCategory === category ? 'is-active' : ''}" data-action="category-filter" data-value="${esc(category)}">${ic(category === 'all' ? 'layout-grid' : 'dumbbell', 11)} ${esc(category.toUpperCase())}</button>`).join('');
 }
 
 function renderWorkoutGrid(state) {
   const workouts = activeCategory === 'all' ? state.workouts : state.workouts.filter((w) => w.category === activeCategory);
-  return workouts.length ? workouts.map((w) => `
+  return workouts.length ? workouts.map((w) => editingWorkout === w.id ? `
+    <article class="workout-card is-editing">
+      <form class="entity-edit" data-form="workout-edit" data-id="${esc(w.id)}">
+        <div class="field"><label>Exercise</label><input name="name" value="${esc(w.name)}"></div>
+        <div class="field"><label>Category</label>${categorySelect(state, `woEditCat_${w.id}`)}</div>
+        ${newCategoryField(`woEditNew_${w.id}`)}
+        <div class="form-row">
+          <div class="field"><label>Sets</label><input name="targetSets" type="number" value="${w.targetSets}"></div>
+          <div class="field"><label>Reps</label><input name="targetReps" value="${esc(w.targetReps)}"></div>
+          <div class="field"><label>Kg</label><input name="currentWeightKg" type="number" step="0.5" value="${w.currentWeightKg}"></div>
+        </div>
+        <div class="row"><button class="btn btn--sm btn--primary" type="submit">${ic('save', 11)} SAVE</button><button type="button" class="btn btn--sm" data-action="workout-edit-cancel">CANCEL</button></div>
+      </form>
+    </article>` : `
     <article class="workout-card">
       <div class="exercise-head">
         <div><div class="exercise-name">${ic('dumbbell', 13)} ${esc(w.name)}</div><div class="exercise-meta">${esc(w.category.toUpperCase())} // ${w.targetSets} SETS × ${esc(w.targetReps)} REPS // ${w.currentWeightKg} KG</div></div>
-        <button class="btn btn--sm btn--icon" data-action="workout-delete" data-id="${esc(w.id)}" title="Delete">${ic('trash-2', 12)}</button>
+        <div class="row">
+          <button class="btn btn--sm btn--icon" data-action="workout-edit" data-id="${esc(w.id)}" title="Edit">${ic('pencil', 12)}</button>
+          <button class="btn btn--sm btn--icon" data-action="workout-delete" data-id="${esc(w.id)}" title="Delete">${ic('trash-2', 12)}</button>
+        </div>
       </div>
       <form class="log-row" data-form="log-set" data-id="${esc(w.id)}">
         <div class="field"><label>Sets</label><input name="sets" type="number" value="${w.targetSets}"></div>
@@ -669,12 +771,27 @@ function renderTraining(state) {
 function renderBooks(state) {
   return `
     <form class="form-row" data-form="book-form" style="margin-bottom:12px">
-      <div class="field" style="flex:2 1 240px"><label>Book title (EN / FR / AR)</label><input name="title" data-draft="bookTitle" placeholder="Title — enrichment runs in background" required></div>
+      <div class="field book-search-field" style="flex:2 1 240px"><label>Book title (EN / FR / AR)</label><input name="title" data-draft="bookTitle" data-role="book-search" placeholder="Type a title — live matches appear below" autocomplete="off" required><div class="book-suggestions" data-book-suggestions hidden></div></div>
       <div class="field"><label>Language</label><select name="language"><option value="">auto</option><option value="ar">ar</option><option value="en">en</option><option value="fr">fr</option><option value="other">other</option></select></div>
       <button class="btn btn--dark" type="submit">${ic('plus', 12)} QUEUE BOOK</button>
     </form>
     <div class="book-list">
-      ${state.books.length ? state.books.map((book) => `
+      ${state.books.length ? state.books.map((book) => editingBook === book.id ? `
+        <article class="book-card is-editing">
+          <form class="entity-edit" data-form="book-edit" data-id="${esc(book.id)}">
+            <div class="field"><label>Title</label><input name="title" value="${esc(book.title)}"></div>
+            <div class="field"><label>Authors</label><input name="authors" value="${esc((book.authors || []).join(', '))}"></div>
+            <div class="form-row">
+              <div class="field"><label>Language</label><select name="language">${['ar', 'en', 'fr', 'other'].map((l) => `<option value="${l}" ${book.language === l ? 'selected' : ''}>${l.toUpperCase()}</option>`).join('')}</select></div>
+              <div class="field"><label>Status</label><select name="status">${['reading', 'queued', 'finished'].map((s) => `<option value="${s}" ${book.status === s ? 'selected' : ''}>${s.toUpperCase()}</option>`).join('')}</select></div>
+            </div>
+            <div class="form-row">
+              <div class="field"><label>Pages read</label><input name="pagesRead" type="number" value="${book.pagesRead || 0}"></div>
+              <div class="field"><label>Total pages</label><input name="pageCount" type="number" value="${book.pageCount || 0}"></div>
+            </div>
+            <div class="row"><button class="btn btn--sm btn--primary" type="submit">${ic('save', 11)} SAVE</button><button type="button" class="btn btn--sm" data-action="book-edit-cancel">CANCEL</button></div>
+          </form>
+        </article>` : `
         <article class="book-card">
           ${book.coverUrl
             ? `<img class="book-cover" src="${esc(book.coverUrl)}" alt="" loading="lazy" referrerpolicy="no-referrer">`
@@ -688,6 +805,7 @@ function renderBooks(state) {
               </select>
               <span class="book-pages">${ic('book-open', 10)} ${book.pagesRead}/${book.pageCount || '?'} PAGES</span>
               <button class="btn btn--sm btn--icon" data-action="book-finish" data-id="${esc(book.id)}" title="Mark finished">${ic('check', 12)}</button>
+              <button class="btn btn--sm btn--icon" data-action="book-edit" data-id="${esc(book.id)}" title="Edit book">${ic('pencil', 12)}</button>
               <button class="btn btn--sm btn--icon" data-action="book-delete" data-id="${esc(book.id)}" title="Delete">${ic('trash-2', 12)}</button>
             </div>
           </div>
@@ -865,6 +983,7 @@ export function mount(element, context) {
   root.addEventListener('click', onClick);
   root.addEventListener('change', onChange);
   root.addEventListener('submit', onSubmit);
+  root.addEventListener('input', onInput);
 }
 
 export function unmount() {
@@ -872,7 +991,9 @@ export function unmount() {
     root.removeEventListener('click', onClick);
     root.removeEventListener('change', onChange);
     root.removeEventListener('submit', onSubmit);
+    root.removeEventListener('input', onInput);
   }
+  clearTimeout(bookSearchTimer);
   charts.forEach((chart) => chart.destroy?.());
   charts = [];
   root = null;
@@ -963,6 +1084,8 @@ function onClick(event) {
     }
     case 'block-complete': ctx.completeBlock(id); break;
     case 'block-miss': ctx.missBlock(id); break;
+    case 'block-edit': editingBlock = id; ctx.refresh(); break;
+    case 'block-edit-cancel': editingBlock = null; ctx.refresh(); break;
     case 'block-delete': ctx.deleteBlock(id); break;
     case 'mission-next': ctx.nextMission(id); break;
     case 'block-energy': ctx.updateBlock(id, { energyWindow: value }); break;
@@ -971,7 +1094,20 @@ function onClick(event) {
     case 'roadmap-edit-cancel': editingRoadmap = null; ctx.refresh(); break;
     case 'milestone-delete': ctx.deleteMilestone(id, milestone); break;
     case 'roadmap-delete': ctx.deleteRoadmap(id); break;
+    case 'workout-edit': editingWorkout = id; ctx.refresh(); break;
+    case 'workout-edit-cancel': editingWorkout = null; ctx.refresh(); break;
     case 'workout-delete': ctx.deleteWorkout(id); break;
+    case 'book-suggest': {
+      const suggestion = bookSuggestions[Number(button.dataset.index)];
+      if (!suggestion) break;
+      ctx.addBookFromSuggestion(suggestion);
+      drafts.bookTitle = '';
+      const box = root.querySelector('[data-book-suggestions]');
+      if (box) renderBookSuggestions(box, []);
+      break;
+    }
+    case 'book-edit': editingBook = id; ctx.refresh(); break;
+    case 'book-edit-cancel': editingBook = null; ctx.refresh(); break;
     case 'book-delete': ctx.deleteBook(id); break;
     case 'book-finish': ctx.updateBook(id, { status: 'finished', pagesRead: ctx.getBook(id)?.pageCount || 0 }); break;
     case 'dock-view': dockView = value; ctx.refresh(); break;
@@ -1050,6 +1186,32 @@ function onSubmit(event) {
         currentWeightKg: Number(get('currentWeightKg')) || 0
       });
       drafts.woName = ''; drafts.woCategory = ''; drafts.woNewCategory = '';
+      break;
+    case 'block-edit':
+      ctx.updateBlock(form.dataset.id, {
+        title: get('title'), domain: get('domain'), energyWindow: get('energyWindow'),
+        durationMinutes: Number(get('durationMinutes')) || 30,
+        disciplineWeight: Number(get('disciplineWeight')) || 0
+      });
+      editingBlock = null;
+      break;
+    case 'workout-edit':
+      ctx.updateWorkout(form.dataset.id, {
+        name: get('name'), category: resolveCategory(data),
+        targetSets: Number(get('targetSets')) || 3, targetReps: get('targetReps') || '8-10',
+        currentWeightKg: Number(get('currentWeightKg')) || 0
+      });
+      editingWorkout = null;
+      break;
+    case 'book-edit':
+      ctx.updateBook(form.dataset.id, {
+        title: get('title'),
+        authors: get('authors').split(',').map((value) => value.trim()).filter(Boolean),
+        language: get('language'), status: get('status'),
+        pagesRead: Number(get('pagesRead')) || 0,
+        pageCount: Number(get('pageCount')) || null
+      });
+      editingBook = null;
       break;
     case 'log-set':
       ctx.logSet(form.dataset.id, {

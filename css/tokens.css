@@ -189,6 +189,19 @@ a { color: inherit; }
 .form-row > .field { flex: 1 1 120px; }
 .wo-new-category { flex: 1 1 160px; }
 .wo-new-category[hidden] { display: none; }
+.book-search-field { position: relative; }
+.book-suggestions { position: absolute; top: 100%; left: 0; right: 0; z-index: 30; border: 3px solid var(--ink-primary); background: #fff; box-shadow: var(--shadow-hard); max-height: 300px; overflow-y: auto; }
+.book-suggestions[hidden] { display: none; }
+.book-suggestion { display: flex; align-items: center; gap: 8px; width: 100%; border: none; border-bottom: 2px solid var(--ink-primary); background: #fff; padding: 7px 8px; text-align: left; }
+.book-suggestion:last-child { border-bottom: none; }
+.book-suggestion:hover, .book-suggestion:focus { background: var(--accent-volt); }
+.book-suggestion__cover { width: 28px; height: 40px; object-fit: cover; border: 2px solid var(--ink-primary); background: var(--bg-sunk); flex: 0 0 28px; }
+.book-suggestion__cover--empty { display: grid; place-items: center; }
+.book-suggestion__text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.book-suggestion__text strong { font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.book-suggestion__text small { font-family: var(--font-mono); font-size: 8px; color: var(--ink-muted); text-transform: uppercase; }
+.entity-edit { display: flex; flex-direction: column; gap: 7px; width: 100%; }
+.block-card.is-editing, .workout-card.is-editing, .book-card.is-editing { border-color: var(--accent-violet); }
 
 .progress { height: 12px; border: var(--border-thin); background: var(--bg-panel); overflow: hidden; }
 .progress > span { display: block; height: 100%; background: var(--accent-volt); border-right: var(--border-thin); transition: width .25s ease; }

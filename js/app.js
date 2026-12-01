@@ -6,13 +6,13 @@
 import {
   init, getState, getConfig, saveConfig, subscribe, captureSnapshot, restoreSnapshot,
   exportBackupJSON, importBackupJSON, uid, todayStr, upsert, removeRecord, getRecord,
-  batch, PROVIDERS, defaultDiscipline
+  batch, PROVIDERS, defaultDiscipline, addWorkoutCategory
 } from './store.js';
 import {
   setEnergy, rerouteDay, markMissed, completeBlock
 } from './discipline.js';
 import { runAgentLoop } from './ai-adapter.js';
-import { addBook, updateBook } from './books-api.js';
+import { addBook, updateBook, addBookWithMetadata } from './books-api.js';
 import {
   configureFx, playClick, playUiTick, playChord, playBuzz, confettiBurst, blackholeEffect,
   toast, toastQuip, quip
@@ -172,6 +172,8 @@ const ctx = {
   isBusy: () => aiBusy,
   getBook: (id) => getRecord('books', id),
   getRoadmap: (id) => getRecord('roadmaps', id),
+  getWorkout: (id) => getRecord('workouts', id),
+  getBlock: (id) => getRecord('blocks', id),
   getDraft: () => '',
 
   requestAnnihilation,
@@ -325,6 +327,15 @@ const ctx = {
       lastPerformed: null,
       history: []
     });
+    addWorkoutCategory(payload.category || 'custom');
+    playClick();
+    toastQuip('update', 'good');
+  }),
+  updateWorkout: (id, patch) => withUndo(async () => {
+    const workout = getRecord('workouts', id);
+    if (!workout) return;
+    await upsert('workouts', { ...workout, ...patch, id: workout.id });
+    if (patch.category) addWorkoutCategory(patch.category);
     playClick();
     toastQuip('update', 'good');
   }),
@@ -355,6 +366,12 @@ const ctx = {
     const book = await addBook(payload);
     playClick();
     toast(`${quip('book')} (${book.title})`, 'good');
+  }),
+  addBookFromSuggestion: (suggestion) => withUndo(async () => {
+    const book = await addBookWithMetadata(suggestion);
+    playClick();
+    toast(`${quip('book')} (${book.title})`, 'good');
+    return book;
   }),
   updateBook: (id, patch) => withUndo(async () => {
     await updateBook(id, patch);

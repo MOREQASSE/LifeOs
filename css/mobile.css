@@ -363,6 +363,7 @@
 .consequence-banner span { font-size: 7px; line-height: 1.35; }
 .milestone-edit-row { display: flex; align-items: center; gap: 4px; }
 .milestone-edit-row .m-input { flex: 1; min-width: 0; }
+.m-block.is-editing, .exercise-m.is-editing, .book-m.is-editing, .roadmap-m.is-editing { border-color: var(--accent-violet); }
 .chat-log-m { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 12px; border-top: 4px solid var(--ink-primary); border-bottom: 4px solid var(--ink-primary); background: #ECE8DD; display: flex; flex-direction: column; gap: 10px; overscroll-behavior: contain; }
 .chat-msg-m { border: 3px solid var(--ink-primary); padding: 9px 10px; font-size: 12px; line-height: 1.45; background: #fff; box-shadow: var(--shadow-hard); max-width: 92%; }
 .chat-msg-m--user { align-self: flex-end; background: var(--accent-volt); }
