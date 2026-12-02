@@ -27,6 +27,7 @@ let dockView = 'ai';
 let charts = [];
 let bookSearchTimer = null;
 let bookSuggestions = [];
+let drag = null;
 const drafts = {};
 
 /* -------------------------------- helpers -------------------------------- */
@@ -303,6 +304,150 @@ async function runBookSearch(value) {
   renderBookSuggestions(box, await searchBookSuggestions(value));
 }
 
+/* --------------------------- kanban drag & drop --------------------------- */
+
+function animateFLIP(mutate) {
+  const cards = [...root.querySelectorAll('.block-card[data-block-id]')]
+    .filter((element) => element !== drag?.sourceEl);
+  const before = new Map(cards.map((element) => [element, element.getBoundingClientRect()]));
+  mutate();
+  for (const element of cards) {
+    if (!element.isConnected) continue;
+    const previous = before.get(element);
+    const next = element.getBoundingClientRect();
+    const dx = previous.left - next.left;
+    const dy = previous.top - next.top;
+    if (Math.abs(dx) > 1 || Math.abs(dy) > 1) {
+      element.animate(
+        [{ transform: `translate(${dx}px, ${dy}px)` }, { transform: 'translate(0, 0)' }],
+        { duration: 220, easing: 'cubic-bezier(.22,.61,.36,1)' }
+      );
+    }
+  }
+}
+
+function isInteractiveTarget(target) {
+  return Boolean(target.closest('button, select, input, textarea, a, [data-action]'));
+}
+
+function cleanupDrag(state) {
+  state.ghost.remove();
+  state.placeholder.remove();
+  state.sourceEl.classList.remove('is-drag-source');
+  state.sourceEl.style.opacity = '';
+  root?.querySelectorAll('.energy-lane.is-drop-target').forEach((lane) => lane.classList.remove('is-drop-target'));
+  document.body.classList.remove('is-dragging-block');
+}
+
+function onPointerDown(event) {
+  if (drag || event.button !== 0 || !root) return;
+  const card = event.target.closest('.block-card[data-block-id]');
+  if (!card || isInteractiveTarget(event.target)) return;
+  event.preventDefault();
+
+  const rect = card.getBoundingClientRect();
+  const ghost = card.cloneNode(true);
+  ghost.classList.add('drag-ghost');
+  ghost.removeAttribute('data-block-id');
+  ghost.style.cssText = `position:fixed;left:${rect.left}px;top:${rect.top}px;width:${rect.width}px;height:${rect.height}px;margin:0;`;
+  document.body.appendChild(ghost);
+
+  const placeholder = document.createElement('div');
+  placeholder.className = 'drag-placeholder';
+  placeholder.style.height = `${rect.height}px`;
+  card.after(placeholder);
+  card.classList.add('is-drag-source');
+
+  if (window.gsap) {
+    window.gsap.fromTo(ghost, { scale: 1, rotate: 0 }, { scale: 1.035, rotate: -1.2, duration: 0.16, ease: 'power2.out' });
+    window.gsap.to(card, { opacity: 0.18, duration: 0.15 });
+  } else {
+    card.style.opacity = '0.18';
+  }
+
+  drag = {
+    id: card.dataset.blockId,
+    sourceEl: card,
+    ghost,
+    placeholder,
+    startX: event.clientX,
+    startY: event.clientY,
+    offsetX: event.clientX - rect.left,
+    offsetY: event.clientY - rect.top,
+    targetLane: card.closest('.energy-lane'),
+    moved: false
+  };
+  document.body.classList.add('is-dragging-block');
+}
+
+function onPointerMove(event) {
+  if (!drag) return;
+  const dx = event.clientX - drag.startX;
+  const dy = event.clientY - drag.startY;
+  if (!drag.moved && Math.hypot(dx, dy) < 4) return;
+  drag.moved = true;
+
+  drag.ghost.style.left = `${event.clientX - drag.offsetX}px`;
+  drag.ghost.style.top = `${event.clientY - drag.offsetY}px`;
+
+  const under = document.elementFromPoint(event.clientX, event.clientY);
+  const lane = under?.closest('.energy-lane');
+  if (!lane) return;
+  root.querySelectorAll('.energy-lane').forEach((item) => item.classList.toggle('is-drop-target', item === lane));
+  drag.targetLane = lane;
+
+  const list = lane.querySelector('.lane-list');
+  const anchor = list.querySelector('.lane-add');
+  const cards = [...list.querySelectorAll('.block-card[data-block-id]')]
+    .filter((element) => element !== drag.sourceEl);
+
+  let beforeElement = null;
+  for (const card of cards) {
+    const rect = card.getBoundingClientRect();
+    if (event.clientY < rect.top + rect.height / 2) { beforeElement = card; break; }
+  }
+
+  if (beforeElement) {
+    if (drag.placeholder.nextElementSibling !== beforeElement || drag.placeholder.parentElement !== list) {
+      animateFLIP(() => list.insertBefore(drag.placeholder, beforeElement));
+    }
+  } else if (drag.placeholder.parentElement !== list || drag.placeholder.nextElementSibling !== anchor) {
+    animateFLIP(() => list.insertBefore(drag.placeholder, anchor));
+  }
+}
+
+function onPointerUp() {
+  if (!drag) return;
+  const state = drag;
+  drag = null;
+
+  const lane = state.targetLane || state.sourceEl.closest('.energy-lane');
+  const list = lane.querySelector('.lane-list');
+  const excludedCards = [...list.querySelectorAll('.block-card[data-block-id]')]
+    .filter((element) => element !== state.sourceEl);
+  const ids = excludedCards.map((element) => element.dataset.blockId);
+  const siblings = [...list.children].filter((child) =>
+    child === state.placeholder ||
+    (child.classList?.contains('block-card') && child !== state.sourceEl)
+  );
+  const insertionIndex = Math.max(0, siblings.indexOf(state.placeholder));
+  ids.splice(insertionIndex, 0, state.id);
+
+  const changes = {};
+  root.querySelectorAll('.energy-lane').forEach((item) => {
+    const ordered = [...item.querySelectorAll('.block-card[data-block-id]')]
+      .filter((element) => element !== state.sourceEl)
+      .map((element) => element.dataset.blockId);
+    if (item === lane) { ordered.length = 0; ids.forEach((id) => ordered.push(id)); }
+    ordered.forEach((id, index) => {
+      changes[id] = { energyWindow: item.dataset.energy, order: index + 1 };
+    });
+  });
+
+  cleanupDrag(state);
+  if (state.moved) ctx.applyBlockLayout(changes);
+}
+
 function onInput(event) {
   const node = event.target;
   if (node.dataset?.role !== 'book-search') return;
@@ -513,7 +658,7 @@ function blockCard(block, energy) {
   const actionable = block.status === 'pending';
   const status = STATUS_META[block.status] || STATUS_META.pending;
   return `
-  <article class="${classes}">
+  <article class="${classes}" data-block-id="${esc(block.id)}">
     <div class="domain-strip domain-${esc(block.domain)}"></div>
     <div class="block-card__body">
       <div class="block-toprow">
@@ -1001,6 +1146,10 @@ export function mount(element, context) {
   root.addEventListener('change', onChange);
   root.addEventListener('submit', onSubmit);
   root.addEventListener('input', onInput);
+  root.addEventListener('pointerdown', onPointerDown);
+  window.addEventListener('pointermove', onPointerMove);
+  window.addEventListener('pointerup', onPointerUp);
+  window.addEventListener('pointercancel', onPointerUp);
 }
 
 export function unmount() {
@@ -1009,7 +1158,12 @@ export function unmount() {
     root.removeEventListener('change', onChange);
     root.removeEventListener('submit', onSubmit);
     root.removeEventListener('input', onInput);
+    root.removeEventListener('pointerdown', onPointerDown);
   }
+  window.removeEventListener('pointermove', onPointerMove);
+  window.removeEventListener('pointerup', onPointerUp);
+  window.removeEventListener('pointercancel', onPointerUp);
+  if (drag) { cleanupDrag(drag); drag = null; }
   clearTimeout(bookSearchTimer);
   charts.forEach((chart) => chart.destroy?.());
   charts = [];

@@ -192,6 +192,17 @@ const ctx = {
     playClick();
     toastQuip('delete');
   }),
+  applyBlockLayout: (changes) => withUndo(async () => {
+    const entries = Object.entries(changes || {});
+    if (!entries.length) return;
+    await batch(async () => {
+      for (const [id, patch] of entries) {
+        const block = getRecord('blocks', id);
+        if (block) await upsert('blocks', { ...block, ...patch });
+      }
+    });
+    playUiTick();
+  }),
   updateBlock: (id, patch) => withUndo(async () => {
     const block = getRecord('blocks', id);
     if (!block) return;

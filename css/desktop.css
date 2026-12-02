@@ -249,6 +249,8 @@
   position: relative;
   display: flex;
   flex-direction: column;
+  cursor: grab;
+  touch-action: none;
   border: var(--border-thin);
   background: #fff;
   padding: 8px 8px 7px 11px;
@@ -257,6 +259,11 @@
   min-width: 0;
 }
 .block-card:hover { transform: translate(-1px, -1px); box-shadow: 4px 4px 0 var(--ink-primary); }
+.is-dragging-block, .is-dragging-block * { user-select: none !important; cursor: grabbing !important; }
+.drag-ghost { z-index: 9997; pointer-events: none; box-shadow: 10px 10px 0 rgba(13,13,13,.38); transform-origin: center; }
+.drag-placeholder { flex: 0 0 auto; border: 3px dashed var(--ink-primary); background: repeating-linear-gradient(45deg, rgba(216,255,62,.6) 0 8px, rgba(255,255,255,.7) 8px 16px); }
+.energy-lane.is-drop-target { outline: 4px solid var(--accent-volt); outline-offset: 2px; background: rgba(216,255,62,.14); }
+.energy-lane.is-drop-target .lane-head { box-shadow: inset 0 -6px 0 rgba(13,13,13,.25); }
 .block-card.is-matched { outline: 3px solid var(--accent-volt); outline-offset: 1px; }
 .block-card.is-locked { background: repeating-linear-gradient(45deg, #eee 0 6px, #ddd 6px 12px); opacity: .78; }
 .block-card.is-done { opacity: .62; }
