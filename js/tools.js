@@ -4,10 +4,10 @@
  */
 
 import {
-  getState, getRecord, upsert, upsertMany, removeRecord,
-  batch, uid, todayStr, addWorkoutCategory
+  getState, getConfig, getRecord, upsert, upsertMany, removeRecord,
+  batch, uid, todayStr, addDays, addWorkoutCategory
 } from './store.js';
-import { rerouteDay, applyDisciplineAction } from './discipline.js';
+import { rerouteDay, applyDisciplineAction, predictDueAt } from './discipline.js';
 import { addBook } from './books-api.js';
 
 export const WRITE_TOOLS = new Set([
@@ -52,7 +52,7 @@ export const TOOL_DEFINITIONS = [
           domain: { type: 'string', enum: ['academics', 'career', 'growth', 'community'], description: 'Roadmap domain.' },
           title: str('Roadmap title.'),
           deadline: str('ISO8601 deadline or null.'),
-          generateBlocks: bool('If true, create today blocks for incomplete milestones.'),
+          generateBlocks: bool('If true, generate linked daily task blocks from milestone details.'),
           milestones: {
             type: 'array',
             description: 'Ordered milestone steps.',
@@ -60,7 +60,8 @@ export const TOOL_DEFINITIONS = [
               type: 'object',
               properties: {
                 id: str('Existing milestone id.'),
-                title: str('Milestone title.'),
+                title: str('Short outcome node, 3–8 words. NO dates, prose or lists.'),
+                details: str('Optional long detail. Daily blocks are generated from this, never from title.'),
                 dueDate: str('YYYY-MM-DD or null.'),
                 completed: bool('Completion flag.'),
                 estimatedBlocks: num('Estimated deep-work blocks.')
@@ -173,12 +174,6 @@ export const TOOL_DEFINITIONS = [
   }
 ];
 
-const energyForDomain = (domain) => {
-  if (domain === 'academics' || domain === 'career' || domain === 'training') return 'peak';
-  if (domain === 'reading') return 'steady';
-  return 'steady';
-};
-
 function findExercise(exerciseData = {}, category = '') {
   if (exerciseData.id) return getRecord('workouts', exerciseData.id);
   const name = String(exerciseData.name || '').toLowerCase().trim();
@@ -225,16 +220,86 @@ async function inspectDomainData(domain = 'all') {
   throw new Error(`Unknown domain: ${domain}`);
 }
 
+const ACTION_VERB = /^(draft|write|build|review|test|refine|ship|log|read|check|list|note|run|fix|prepare|create|define|implement|validate|package|scope|compare|record|update|configure|design|extract|map|clean|measure|deploy|install|outline|sketch|prototype)\b/i;
+
+function shortTitle(raw, fallback = 'Untitled milestone') {
+  let text = String(raw || '').trim()
+    .replace(/^day\s*\d+\s*[-–—:]\s*/i, '')
+    .replace(/^\d+[.)]\s*/, '');
+  text = text.split(/[;•\n]/)[0].replace(/[,:]\s+.+$/, '').replace(/\s+/g, ' ').trim();
+  return text.split(' ').slice(0, 8).join(' ').slice(0, 70) || fallback;
+}
+
+function toAction(text) {
+  const clean = shortTitle(text, 'Define next step');
+  const capitalized = clean.charAt(0).toUpperCase() + clean.slice(1);
+  return ACTION_VERB.test(capitalized)
+    ? capitalized
+    : `Work on ${capitalized.charAt(0).toLowerCase()}${capitalized.slice(1)}`;
+}
+
+function splitActions(text, count) {
+  const parts = String(text || '')
+    .split(/[;\n•]/)
+    .map((part) => part.replace(/^\d+[.)]\s*/i, '').replace(/^day\s*\d+\s*[-–—:]\s*/i, '').trim())
+    .filter((part) => part.length > 3);
+  const actions = [];
+  for (const part of parts) {
+    actions.push(toAction(part));
+    if (actions.length >= count) break;
+  }
+  return actions;
+}
+
+function generatedBlocks(milestones, roadmapId, domain) {
+  const today = todayStr();
+  const energy = getConfig().currentEnergyLevel || 'steady';
+  const used = getState().blocks
+    .filter((block) => block.date === today && block.status === 'pending')
+    .reduce((sum, block) => sum + (Number(block.durationMinutes) || 30), 0);
+  let remaining = Math.max(0, 420 - used);
+  let order = getState().blocks.filter((block) => block.date === today).length + 1;
+  const blocks = [];
+  const verbs = ['Draft', 'Build', 'Review', 'Test', 'Refine', 'Ship'];
+
+  for (const milestone of milestones.filter((item) => !item.completed).slice(0, 5)) {
+    const count = Math.max(1, Math.min(6, Number(milestone.estimatedBlocks) || 2));
+    const actions = splitActions(milestone.details, count);
+    while (actions.length < count) {
+      actions.push(toAction(`${verbs[actions.length % verbs.length]} ${milestone.title}`));
+    }
+    for (const action of actions.slice(0, count)) {
+      const date = remaining >= 25 ? today : addDays(today, 1);
+      if (date === today) remaining -= 25;
+      const draft = {
+        id: uid('blk'), date, title: action, domain, energyWindow: energy,
+        durationMinutes: 25, status: 'pending', roadmapId,
+        disciplineWeight: 10, isRecoveryTask: false, recurrence: 'once',
+        autoMiss: true, missLevel: 0, lastEscalatedAt: null, completedAt: null,
+        order: date === today ? order++ : 90 + blocks.length
+      };
+      draft.dueAt = predictDueAt(draft);
+      blocks.push(draft);
+    }
+  }
+  return blocks;
+}
+
 async function createOrUpdateRoadmap(args = {}) {
   const id = args.id || uid('rm');
   const existing = getRecord('roadmaps', id);
-  const milestones = (Array.isArray(args.milestones) ? args.milestones : []).map((m, index) => ({
-    id: m.id || uid('ms'),
-    title: m.title || `Milestone ${index + 1}`,
-    dueDate: m.dueDate || null,
-    completed: Boolean(m.completed),
-    estimatedBlocks: Number(m.estimatedBlocks) || 2
-  }));
+  const milestones = (Array.isArray(args.milestones) ? args.milestones : []).map((m, index) => {
+    const rawTitle = String(m.title || '').trim();
+    const isProse = rawTitle.length > 60 || /[;•\n]/i.test(rawTitle) || /^day\s*\d+/i.test(rawTitle);
+    return {
+      id: m.id || uid('ms'),
+      title: isProse ? shortTitle(rawTitle, `Milestone ${index + 1}`) : (rawTitle || `Milestone ${index + 1}`).slice(0, 70),
+      details: String(m.details || '').trim() || (isProse ? rawTitle : ''),
+      dueDate: m.dueDate || null,
+      completed: Boolean(m.completed),
+      estimatedBlocks: Number(m.estimatedBlocks) || 2
+    };
+  });
   const record = {
     id,
     domain: ['academics', 'career', 'growth', 'community'].includes(args.domain) ? args.domain : 'academics',
@@ -248,21 +313,10 @@ async function createOrUpdateRoadmap(args = {}) {
       : (existing?.progress || 0)
   };
 
-  const spawned = [];
+  const spawned = args.generateBlocks ? generatedBlocks(milestones, id, record.domain) : [];
   await batch(async () => {
     await upsert('roadmaps', record);
-    if (args.generateBlocks) {
-      let order = getState().blocks.filter((b) => b.date === todayStr()).length + 1;
-      for (const milestone of milestones.filter((m) => !m.completed).slice(0, 5)) {
-        const block = {
-          id: uid('blk'), date: todayStr(), title: milestone.title, domain: record.domain,
-          energyWindow: energyForDomain(record.domain), durationMinutes: Math.max(20, (milestone.estimatedBlocks || 2) * 25),
-          status: 'pending', roadmapId: id, disciplineWeight: 10, isRecoveryTask: false, order: order++
-        };
-        spawned.push(block);
-      }
-      if (spawned.length) await upsertMany('blocks', spawned);
-    }
+    if (spawned.length) await upsertMany('blocks', spawned);
   });
   return { ...summary(existing ? 'Roadmap updated' : 'Roadmap created', record), milestones: milestones.length, blocksGenerated: spawned.length };
 }
@@ -293,8 +347,13 @@ async function manageTodayBlocks(args = {}) {
           disciplineWeight: Number(payload.disciplineWeight) ?? 10,
           isRecoveryTask: Boolean(payload.isRecoveryTask),
           recurrence: ['once', 'daily', 'weekly'].includes(payload.recurrence) ? payload.recurrence : 'once',
+          autoMiss: payload.autoMiss !== false,
+          missLevel: 0,
+          lastEscalatedAt: null,
+          completedAt: null,
           order: order++
         };
+        block.dueAt = payload.dueAt || predictDueAt(block);
         created.push(block);
       }
       if (created.length) await upsertMany('blocks', created);

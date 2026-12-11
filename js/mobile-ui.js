@@ -9,6 +9,7 @@ import {
 } from './store.js';
 import { testProviderConnection } from './ai-adapter.js';
 import { searchBookSuggestions } from './books-api.js';
+import { trainingStatsFor } from './discipline.js';
 
 const ENERGIES = ['peak', 'steady', 'low'];
 const DOMAINS = ['academics', 'training', 'reading', 'career', 'growth', 'community', 'leisure'];
@@ -63,6 +64,21 @@ function modelField(provider, current, draftKey) {
     ${!known && current ? `<option value="${esc(current)}">${esc(current)} (current / custom)</option>` : ''}
     ${options.map((model) => `<option value="${esc(model.id)}" ${model.id === current ? 'selected' : ''}>${esc(model.label)}</option>`).join('')}
   </select>`;
+}
+
+function dueLabel(block) {
+  if (!block.dueAt) return 'NO DEADLINE';
+  const diff = new Date(block.dueAt).getTime() - Date.now();
+  if (diff < 0) return `OVERDUE ${Math.max(1, Math.ceil(-diff / 3600000))}H`;
+  if (diff < 86400000) return `DUE ${new Date(block.dueAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
+  return `DUE ${new Date(block.dueAt).toLocaleDateString([], { day: '2-digit', month: 'short' })}`;
+}
+
+function toLocalInput(iso) {
+  if (!iso) return '';
+  const date = new Date(iso);
+  const pad = (value) => String(value).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
 function recurrenceSelect(current = 'once', draftKey = '') {
@@ -134,7 +150,11 @@ function currentAiSettings() {
     provider,
     model: field?.value.trim() || '',
     apiKey: root?.querySelector('[data-draft="mApiKey"]')?.value.trim() || '',
-    googleBooksKey: root?.querySelector('[data-draft="mGoogleKey"]')?.value.trim() || ''
+    googleBooksKey: root?.querySelector('[data-draft="mGoogleKey"]')?.value.trim() || '',
+    autoMissEnabled: root?.querySelector('[data-setting="autoMissEnabled"]')?.checked ?? true,
+    missGraceMinutes: Number(root?.querySelector('[data-setting="missGraceMinutes"]')?.value) || 30,
+    missEscalationHours: Number(root?.querySelector('[data-setting="missEscalationHours"]')?.value) || 4,
+    maxDailyEscalations: Number(root?.querySelector('[data-setting="maxDailyEscalations"]')?.value) || 3
   };
 }
 
@@ -319,6 +339,7 @@ function todayPanel(state, config) {
                 <div class="m-field"><label>Weight</label><input class="m-input" name="disciplineWeight" type="number" value="${block.disciplineWeight || 0}"></div>
               </div>
               <div class="m-field"><label>Recurrence</label>${recurrenceSelect(block.recurrence || 'once')}</div>
+              <div class="m-field"><label>Due</label><input class="m-input" name="dueAt" type="datetime-local" value="${esc(toLocalInput(block.dueAt))}"></div>
               <div class="row"><button class="tap-btn" type="submit">${ic('save', 12)} SAVE</button><button type="button" class="tap-btn tap-btn--mini" data-action="block-edit-cancel">CANCEL</button></div>
             </form>
           </article>`;
@@ -334,7 +355,8 @@ function todayPanel(state, config) {
             <div class="m-block__domain">${ic(DOMAIN_ICONS[block.domain] || 'circle', 11)} ${esc(block.domain.toUpperCase())} ${chip(block.energyWindow.toUpperCase(), `chip--${block.energyWindow}`)}</div>
             <div class="m-block__title">${esc(block.title)}</div>
             <div class="m-block__meta">
-              <span>${ic('clock-3', 11)} ${block.durationMinutes || 30} MIN</span>
+              <span>${ic('clock-3', 11)} ${esc(dueLabel(block))}</span>
+              <span>${ic('timer', 11)} ${block.durationMinutes || 30} MIN</span>
               <span>${ic('target', 11)} ${block.disciplineWeight || 0} PTS AT STAKE</span>
               ${block.recurrence && block.recurrence !== 'once'
                 ? `<span>${ic(RECURRENCE.find((r) => r.id === block.recurrence)?.icon || 'rotate-cw', 10)} ${esc((RECURRENCE.find((r) => r.id === block.recurrence) || RECURRENCE[0]).label)}</span>`
@@ -388,6 +410,7 @@ function todayPanel(state, config) {
         <div class="m-field"><label>Weight</label><input class="m-input" name="disciplineWeight" type="number" value="10"></div>
       </div>
       <div class="m-field"><label>Recurrence</label>${recurrenceSelect('once', 'mBlockRecurrence')}</div>
+      <div class="m-field"><label>Due (blank = smart predict)</label><input class="m-input" name="dueAt" type="datetime-local" data-draft="mBlockDue"></div>
       <button class="tap-btn m-submit" type="submit">+ ADD BLOCK</button>
     </form>
   </div>`;
@@ -405,6 +428,7 @@ function pathsPanel(state) {
             <div class="m-field"><label>Milestones</label>
               ${rm.milestones.map((ms) => `<div class="milestone-edit-row">
                 <input class="m-input" name="ms_${esc(ms.id)}" value="${esc(ms.title)}">
+                <input class="m-input" name="md_${esc(ms.id)}" value="${esc(ms.details || '')}" placeholder="Details → daily tasks">
                 <input type="hidden" name="done_${esc(ms.id)}" value="${ms.completed ? '1' : '0'}">
                 <button type="button" class="tap-btn tap-btn--mini" data-action="milestone-delete" data-id="${esc(rm.id)}" data-milestone="${esc(ms.id)}">${ic('trash-2', 12)}</button>
               </div>`).join('')}
@@ -446,6 +470,7 @@ function gymPanel(state) {
   const workouts = state.workouts;
   return `<div class="panel">
     <div class="panel-head"><div><h1 class="panel-title">${ic('dumbbell', 17)} GYM / BOOKS</h1><div class="panel-sub">LOG SETS // QUEUE READING</div></div></div>
+    ${(() => { const t = trainingStatsFor(todayStr()); return `<div class="training-status ${t.remaining ? 'is-bad' : 'is-good'}">${ic('dumbbell', 11)} TODAY ${t.done}/${t.total} EXERCISES // ${t.percent}% LEFT</div>`; })()}
     <div class="gym-tabs">
       <button class="gym-tab ${gymTab === 'gym' ? 'is-active' : ''}" data-action="gym-tab" data-value="gym">${ic('dumbbell', 12)} GYM</button>
       <button class="gym-tab ${gymTab === 'books' ? 'is-active' : ''}" data-action="gym-tab" data-value="books">${ic('book-open', 12)} BOOKS</button>
@@ -576,6 +601,10 @@ function aiSheet(state, config) {
         </div>
         <div class="m-field span-2"><label>BYOK API key</label><input class="m-input" type="password" data-draft="mApiKey" value="${esc(config.apiKeys[config.provider] || '')}"></div>
         <div class="m-field span-2"><label>Google Books key (optional)</label><input class="m-input" type="password" data-draft="mGoogleKey" value="${esc(config.googleBooksKey || '')}"></div>
+        <div class="m-field span-2"><label><input type="checkbox" data-setting="autoMissEnabled" ${config.autoMissEnabled ? 'checked' : ''}> AUTO-MISS // 30 MIN GRACE</label></div>
+        <div class="m-field"><label>Grace min</label><input class="m-input" type="number" min="0" data-setting="missGraceMinutes" value="${config.missGraceMinutes}"></div>
+        <div class="m-field"><label>Escalate h</label><input class="m-input" type="number" min="1" data-setting="missEscalationHours" value="${config.missEscalationHours}"></div>
+        <div class="m-field"><label>Daily cap</label><input class="m-input" type="number" min="1" data-setting="maxDailyEscalations" value="${config.maxDailyEscalations}"></div>
         <button class="tap-btn tap-btn--mini" data-action="ai-settings-save">${ic('save', 11)} SAVE KEY</button>
         <button class="tap-btn tap-btn--mini" data-action="test-ai">${ic('plug-zap', 11)} TEST</button>
         <button class="tap-btn tap-btn--mini" data-action="clear-chat">${ic('eraser', 11)} CLEAR CHAT</button>
@@ -594,6 +623,7 @@ function aiSheet(state, config) {
           <select class="m-select" name="energyWindow">${ENERGIES.map((e) => `<option value="${e}" ${e === config.currentEnergyLevel ? 'selected' : ''}>${e}</option>`).join('')}</select>
         </div>
         ${recurrenceSelect('once', 'mQuickBlockRecurrence')}
+        <input class="m-input" name="dueAt" type="datetime-local" data-draft="mQuickBlockDue">
         <button class="tap-btn" type="submit">${ic('plus', 13)} ADD BLOCK</button>
       </form>
       <form class="manual-form" data-form="m-quick-path">
@@ -775,7 +805,9 @@ function onClick(event) {
         title: get('title'), domain: get('domain'), energyWindow: get('energyWindow'),
         durationMinutes: Number(get('durationMinutes')) || 30,
         disciplineWeight: Number(get('disciplineWeight')) || 0,
-        recurrence: get('recurrence') || 'once'
+        recurrence: get('recurrence') || 'once',
+        dueAt: get('dueAt') ? new Date(get('dueAt')).toISOString() : null,
+        autoMiss: true
       });
       editingBlock = null;
       break;
@@ -835,9 +867,11 @@ function onSubmit(event) {
         title: get('title'), domain: get('domain'), energyWindow: get('energyWindow'),
         durationMinutes: Number(get('durationMinutes')) || 30,
         disciplineWeight: Number(get('disciplineWeight')) || 10,
-        recurrence: get('recurrence') || 'once'
+        recurrence: get('recurrence') || 'once',
+        dueAt: get('dueAt') ? new Date(get('dueAt')).toISOString() : undefined,
+        autoMiss: true
       });
-      drafts.mBlockTitle = '';
+      drafts.mBlockTitle = ''; drafts.mBlockDue = '';
       break;
     case 'm-roadmap-edit': {
       const original = ctx.getRoadmap(form.dataset.id);
@@ -845,6 +879,7 @@ function onSubmit(event) {
         const milestones = original.milestones.map((ms) => ({
           ...ms,
           title: String(data.get(`ms_${ms.id}`) ?? ms.title).trim() || ms.title,
+          details: String(data.get(`md_${ms.id}`) ?? ms.details ?? '').trim(),
           completed: data.get(`done_${ms.id}`) === '1'
         }));
         const extra = String(data.get('newMilestone') ?? '').trim();
@@ -880,9 +915,11 @@ function onSubmit(event) {
       ctx.addBlock({
         title: get('title'), domain: get('domain'), energyWindow: get('energyWindow'),
         durationMinutes: 30, disciplineWeight: 10,
-        recurrence: get('recurrence') || 'once'
+        recurrence: get('recurrence') || 'once',
+        dueAt: get('dueAt') ? new Date(get('dueAt')).toISOString() : undefined,
+        autoMiss: true
       });
-      drafts.mQuickBlock = '';
+      drafts.mQuickBlock = ''; drafts.mQuickBlockDue = '';
       break;
     case 'm-quick-path':
       ctx.addRoadmap({
@@ -938,7 +975,7 @@ async function testAiSettings() {
 }
 
 function saveAiSettings() {
-  const { provider, model, apiKey, googleBooksKey } = currentAiSettings();
+  const { provider, model, apiKey, googleBooksKey, autoMissEnabled, missGraceMinutes, missEscalationHours, maxDailyEscalations } = currentAiSettings();
   if (!model) { setSettingsFeedback('ERROR // PICK A MODEL BEFORE SAVING', 'bad'); return; }
   if (!PROVIDERS[provider]?.keyless && !apiKey) {
     setSettingsFeedback(`ERROR // ${provider.toUpperCase()} NEEDS AN API KEY`, 'bad');
@@ -949,7 +986,11 @@ function saveAiSettings() {
     provider,
     models: { ...config.models, [provider]: model },
     apiKeys: { ...config.apiKeys, [provider]: apiKey },
-    googleBooksKey
+    googleBooksKey,
+    autoMissEnabled,
+    missGraceMinutes,
+    missEscalationHours,
+    maxDailyEscalations
   });
   setSettingsFeedback('SAVED ON THIS DEVICE // KEYS NEVER LEAVE YOUR BROWSER', 'ok');
   ctx?.notify('KEY SAVED ON THIS DEVICE', 'good');

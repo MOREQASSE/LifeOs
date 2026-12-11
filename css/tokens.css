@@ -40,6 +40,7 @@
   --z-topbar: 40;
   --z-drawer: 60;
   --z-toast: 80;
+  --blood-alpha: 0;
 }
 
 *, *::before, *::after { box-sizing: border-box; }
@@ -334,6 +335,109 @@ a { color: inherit; }
 @keyframes bhCaption { 0%, 20% { opacity: 0; } 35%, 75% { opacity: .85; } 100% { opacity: 0; } }
 .mission__nuke, .hero-nuke { position: absolute; right: 12px; bottom: 10px; z-index: 3; border: 2px solid #fff; background: transparent; color: #fff; font-family: var(--font-display); font-size: 9px; letter-spacing: .08em; text-transform: uppercase; padding: 5px 8px; box-shadow: 2px 2px 0 var(--accent-crimson); display: inline-flex; align-items: center; gap: 5px; }
 .mission__nuke:hover, .hero-nuke:hover { background: var(--accent-crimson); }
+
+/* ---------------- accumulated discipline damage ---------------- */
+
+.btn--primary, .chip--volt, .giant-btn--go, .tap-btn:not(.tap-btn--miss),
+.brand-mark, .score-hero__icon, .quick-tile:hover, .consequence-banner.is-open,
+.toast--good, .sheet-switch button.is-active, .dock-switch button.is-active,
+.gym-tab.is-active, .thumb-btn.is-active, .category-chip.is-active,
+.tab-btn.is-active, .energy-pip.is-on[data-value="steady"] {
+  position: relative;
+  overflow: hidden;
+}
+.btn--primary::before, .chip--volt::before, .giant-btn--go::before,
+.tap-btn:not(.tap-btn--miss)::before, .brand-mark::before, .score-hero__icon::before,
+.quick-tile:hover::before, .consequence-banner.is-open::before, .toast--good::before,
+.sheet-switch button.is-active::before, .dock-switch button.is-active::before,
+.gym-tab.is-active::before, .thumb-btn.is-active::before, .category-chip.is-active::before,
+.tab-btn.is-active::before, .energy-pip.is-on[data-value="steady"]::before {
+  content: "";
+  position: absolute;
+  inset: -25%;
+  pointer-events: none;
+  opacity: var(--blood-alpha);
+  mix-blend-mode: multiply;
+  filter: blur(.4px);
+  background:
+    radial-gradient(ellipse 22px 11px at 18% 16%, rgba(42, 0, 0, .92) 0 45%, transparent 74%),
+    radial-gradient(ellipse 15px 22px at 73% 10%, rgba(60, 0, 0, .88) 0 42%, transparent 72%),
+    radial-gradient(ellipse 19px 27px at 88% 68%, rgba(38, 0, 0, .92) 0 40%, transparent 70%),
+    radial-gradient(circle at 31% 58%, rgba(28, 0, 0, .88) 0 6px, transparent 8px),
+    radial-gradient(circle at 57% 44%, rgba(48, 0, 0, .82) 0 5px, transparent 7px),
+    radial-gradient(circle at 12% 78%, rgba(25, 0, 0, .9) 0 7px, transparent 9px),
+    radial-gradient(circle at 66% 88%, rgba(35, 0, 0, .85) 0 4px, transparent 6px);
+}
+.btn--primary::after, .chip--volt::after, .giant-btn--go::after,
+.tap-btn:not(.tap-btn--miss)::after, .brand-mark::after, .score-hero__icon::after,
+.quick-tile:hover::after, .consequence-banner.is-open::after, .toast--good::after,
+.sheet-switch button.is-active::after, .dock-switch button.is-active::after,
+.gym-tab.is-active::after, .thumb-btn.is-active::after, .category-chip.is-active::after,
+.tab-btn.is-active::after, .energy-pip.is-on[data-value="steady"]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: calc(var(--blood-alpha) * .9);
+  mix-blend-mode: multiply;
+  background:
+    radial-gradient(circle at 20% 103%, rgba(18, 0, 0, .95) 0 5px, transparent 7px),
+    radial-gradient(circle at 54% 105%, rgba(28, 0, 0, .92) 0 8px, transparent 10px),
+    radial-gradient(circle at 84% 102%, rgba(15, 0, 0, .95) 0 6px, transparent 8px),
+    radial-gradient(ellipse 7px 13px at 38% 100%, rgba(35, 0, 0, .88) 0 50%, transparent 76%),
+    radial-gradient(ellipse 9px 10px at 70% 99%, rgba(22, 0, 0, .9) 0 50%, transparent 78%);
+}
+.mission::before {
+  background-image:
+    radial-gradient(circle at 20% 50%, rgba(40, 0, 0, .85) 0 4px, transparent 6px),
+    radial-gradient(circle at 55% 50%, rgba(25, 0, 0, .9) 0 6px, transparent 8px),
+    radial-gradient(circle at 82% 50%, rgba(45, 0, 0, .8) 0 5px, transparent 7px);
+  background-blend-mode: multiply;
+}
+html[data-damage-level="high"] .btn--primary,
+html[data-damage-level="high"] .chip--volt,
+html[data-damage-level="high"] .giant-btn--go,
+html[data-damage-level="high"] .tap-btn:not(.tap-btn--miss),
+html[data-damage-level="high"] .brand-mark,
+html[data-damage-level="high"] .score-hero__icon,
+html[data-damage-level="high"] .consequence-banner.is-open,
+html[data-damage-level="high"] .toast--good,
+html[data-damage-level="high"] .sheet-switch button.is-active,
+html[data-damage-level="high"] .dock-switch button.is-active,
+html[data-damage-level="high"] .gym-tab.is-active,
+html[data-damage-level="high"] .thumb-btn.is-active,
+html[data-damage-level="high"] .category-chip.is-active,
+html[data-damage-level="high"] .tab-btn.is-active,
+html[data-damage-level="severe"] .btn--primary,
+html[data-damage-level="severe"] .chip--volt,
+html[data-damage-level="severe"] .giant-btn--go,
+html[data-damage-level="severe"] .tap-btn:not(.tap-btn--miss),
+html[data-damage-level="severe"] .brand-mark,
+html[data-damage-level="severe"] .score-hero__icon,
+html[data-damage-level="severe"] .consequence-banner.is-open,
+html[data-damage-level="severe"] .toast--good,
+html[data-damage-level="severe"] .sheet-switch button.is-active,
+html[data-damage-level="severe"] .dock-switch button.is-active,
+html[data-damage-level="severe"] .gym-tab.is-active,
+html[data-damage-level="severe"] .thumb-btn.is-active,
+html[data-damage-level="severe"] .category-chip.is-active,
+html[data-damage-level="severe"] .tab-btn.is-active {
+  color: #fff !important;
+}
+.damage-cracks { position: fixed; inset: 0; z-index: 9990; pointer-events: none; opacity: var(--blood-alpha); }
+.damage-cracks svg { width: 100%; height: 100%; }
+.crack { fill: none; stroke: rgba(255,255,255,.5); stroke-width: 1.2; opacity: 0; transition: opacity .8s ease; filter: drop-shadow(1px 1px 0 rgba(0,0,0,.5)); }
+html[data-damage-level="none"] .damage-cracks { display: none; }
+html[data-damage-level="low"] .crack--low,
+html[data-damage-level="mid"] .crack--low,
+html[data-damage-level="mid"] .crack--mid,
+html[data-damage-level="high"] .crack--low,
+html[data-damage-level="high"] .crack--mid,
+html[data-damage-level="high"] .crack--high,
+html[data-damage-level="severe"] .crack--low,
+html[data-damage-level="severe"] .crack--mid,
+html[data-damage-level="severe"] .crack--high,
+html[data-damage-level="severe"] .crack--severe { opacity: .55; }
 
 /* BYOK settings feedback + expand indicator */
 .summary-arrow { margin-left: 6px; font-family: var(--font-mono); font-size: 12px; line-height: 1; transition: transform .2s ease; }

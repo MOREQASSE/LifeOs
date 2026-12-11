@@ -329,6 +329,13 @@ const QUIPS = {
     'Saved. Nobody asked, but sure.',
     'Changed. Future you is already rolling their eyes.'
   ],
+  training: [
+    'Training skipped. The weights are now emotionally unavailable.',
+    'You missed the gym. The dumbbells are taking it personally.',
+    'Zero sets logged. Congratulations on your rest day, apparently.',
+    'Your split just became a suggestion. Bold. Reckless. Familiar.',
+    'Muscles left waiting. They have started charging interest.'
+  ],
   set: [
     'Set logged. Your gains are still fictional.',
     'Lifted something. The iron is unimpressed.',

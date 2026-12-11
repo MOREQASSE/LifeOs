@@ -354,6 +354,9 @@
 .manual-form { display: flex; flex-direction: column; gap: 6px; border: 3px solid var(--ink-primary); box-shadow: var(--shadow-hard-sm); background: #fff; padding: 9px; min-width: 0; }
 .manual-form__head { display: flex; align-items: center; gap: 5px; font-family: var(--font-display); font-size: 10px; letter-spacing: .05em; }
 .manual-form .m-input, .manual-form .m-select { min-height: 38px; padding: 7px; font-size: 12px; }
+.training-status { display: flex; align-items: center; gap: 5px; border: 2px solid var(--ink-primary); padding: 5px 7px; font-family: var(--font-mono); font-size: 8px; font-weight: 800; text-transform: uppercase; }
+.training-status.is-good { background: var(--accent-volt); }
+.training-status.is-bad { background: var(--accent-crimson); color: #fff; }
 .hero-hint { display: flex; align-items: center; gap: 5px; margin-top: 9px; font-family: var(--font-mono); font-size: 8px; color: #bbb; }
 .consequence-banner { display: flex; align-items: center; gap: 8px; border: 3px solid var(--ink-primary); box-shadow: var(--shadow-hard); padding: 8px 9px; font-family: var(--font-mono); text-transform: uppercase; }
 .consequence-banner.is-locked { background: var(--accent-crimson); color: #fff; }

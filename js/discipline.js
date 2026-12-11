@@ -111,7 +111,7 @@ export async function completeBlock(blockId) {
   const streakPatch = maybeAdvanceStreak() || {};
 
   await batch(async () => {
-    await upsert('blocks', { ...block, status: 'completed' });
+    await upsert('blocks', { ...block, status: 'completed', completedAt: new Date().toISOString() });
     await setDiscipline({
       points: Math.min(100, current.points + reward),
       debtPoints,
@@ -230,6 +230,191 @@ export async function applyDisciplineAction(args = {}) {
   else { playChord(); if (unlocked) confettiBurst({ particleCount: 100 }); }
   toast(`${quip(delta < 0 || leisureLocked ? 'miss' : 'update')} (${delta >= 0 ? '+' : ''}${delta} PTS // ${reason})`, delta < 0 ? 'bad' : 'good');
   return { points, debtPoints, leisureLocked };
+}
+
+/** Infer a due time from the user's real completion rhythm for this energy tier. */
+export function predictDueAt(block) {
+  if (block.dueAt) return block.dueAt;
+  const state = getState();
+  const related = state.discipline.ledger
+    .filter((item) => item.blockId && /completed/i.test(item.reason))
+    .map((item) => ({ item, source: getRecord('blocks', item.blockId) }))
+    .filter(({ source }) => source &&
+      source.energyWindow === block.energyWindow &&
+      Math.abs((source.durationMinutes || 30) - (block.durationMinutes || 30)) <= 20)
+    .map(({ item }) => {
+      const date = new Date(item.timestamp);
+      return date.getHours() + date.getMinutes() / 60;
+    })
+    .sort((a, b) => a - b);
+
+  const hour = related.length >= 3
+    ? related[Math.floor(related.length / 2)]
+    : ({ peak: 12, steady: 17, low: 21 }[block.energyWindow] ?? 17);
+  const date = new Date(`${block.date}T00:00:00`);
+  date.setHours(Math.floor(hour), Math.round((hour % 1) * 60), 0, 0);
+  date.setTime(date.getTime() + (Number(block.durationMinutes) || 30) * 60000);
+  // Freshly created work must not be born overdue; push unknown deadlines to tomorrow.
+  if (date.getTime() <= Date.now() && block.date === todayStr()) date.setDate(date.getDate() + 1);
+  return date.toISOString();
+}
+
+/** Catch-up audit: auto-miss overdue work and escalate unresolved misses. */
+export async function auditMisses() {
+  const config = getConfig();
+  if (!config.autoMissEnabled) return { marked: [], escalated: [] };
+  const now = Date.now();
+  const grace = (Number(config.missGraceMinutes) || 30) * 60000;
+  const marked = [];
+  const escalated = [];
+
+  const inferred = getState().blocks
+    .filter((block) => ['pending', 'active'].includes(block.status) && !block.dueAt)
+    .map((block) => ({ ...block, dueAt: predictDueAt(block) }));
+  if (inferred.length) await upsertMany('blocks', inferred);
+
+  for (const block of getState().blocks) {
+    if (!['pending', 'active'].includes(block.status)) continue;
+    const due = new Date(block.dueAt || predictDueAt(block)).getTime() + grace;
+    if (now > due) {
+      await markMissed(block.id, 'AUTO-MISS // predicted deadline passed');
+      marked.push(block.id);
+    }
+  }
+
+  let dailyEscalations = getState().discipline.ledger
+    .filter((item) => /AUTO-ESCALATION/.test(item.reason) &&
+      new Date(item.timestamp).toDateString() === new Date().toDateString()).length;
+  const cap = Number(config.maxDailyEscalations) || 3;
+
+  for (const block of getState().blocks) {
+    if (block.status !== 'missed' || dailyEscalations >= cap) continue;
+    const level = (Number(block.missLevel) || 0) + 1;
+    if (level > cap) continue;
+    const due = new Date(block.dueAt || predictDueAt(block)).getTime() + grace;
+    const threshold = due + level * (Number(config.missEscalationHours) || 4) * 3600000;
+    if (now < threshold) continue;
+    const penalty = Math.max(5, Math.round((Number(block.disciplineWeight) || 10) * 0.4));
+    await batch(async () => {
+      const current = getState().discipline;
+      await setDiscipline({
+        points: clamp(current.points - penalty, 0, 10000),
+        debtPoints: current.debtPoints + 5,
+        leisureLocked: true,
+        ledger: [entry(-penalty, `AUTO-ESCALATION L${level}: ${block.title}`, block.id), ...current.ledger].slice(0, 100)
+      });
+      await upsert('blocks', { ...block, missLevel: level, lastEscalatedAt: new Date().toISOString() });
+    });
+    escalated.push(block.id);
+    dailyEscalations += 1;
+  }
+  return { marked, escalated };
+}
+
+/** Daily training completion: a workout counts as done when target sets are logged. */
+export function trainingStatsFor(date = todayStr()) {
+  const workouts = getState().workouts;
+  const total = workouts.length;
+  let done = 0;
+  let loggedSets = 0;
+  for (const workout of workouts) {
+    const sets = (workout.history || [])
+      .filter((item) => item.date === date)
+      .reduce((sum, item) => sum + (Number(item.sets) || 0), 0);
+    loggedSets += sets;
+    if (sets >= (Number(workout.targetSets) || 3)) done += 1;
+  }
+  const remaining = Math.max(0, total - done);
+  return {
+    total, done, remaining, loggedSets,
+    ratio: total ? remaining / total : 0,
+    percent: total ? Math.round((remaining / total) * 100) : 0
+  };
+}
+
+/** End-of-day training audit: penalties scale with the % of exercises left and streak. */
+export async function auditTrainingMisses() {
+  const config = getConfig();
+  if (!config.autoMissEnabled) return { audited: [], skipped: true };
+  const today = todayStr();
+  let cursor = config.lastTrainingAuditDate;
+  if (!cursor) {
+    await saveConfig({ lastTrainingAuditDate: today, trainingMissStreak: 0 });
+    return { audited: [], initialized: true };
+  }
+  if (cursor >= today) return { audited: [] };
+
+  const results = [];
+  let date = addDays(cursor, 1);
+  let guard = 0;
+  while (date < today && guard < 30) {
+    const stats = trainingStatsFor(date);
+    if (!stats.total || stats.remaining === 0) {
+      await saveConfig({ lastTrainingAuditDate: date, trainingMissStreak: 0 });
+      results.push({ date, cleared: true });
+    } else {
+      const streak = (Number(getConfig().trainingMissStreak) || 0) + 1;
+      const multiplier = Math.min(3, 1 + 0.5 * (streak - 1));
+      const penalty = Math.max(4, Math.round(12 * stats.ratio * multiplier));
+      const debt = Math.max(3, Math.round(10 * stats.ratio * multiplier));
+      await batch(async () => {
+        const current = getState().discipline;
+        await setDiscipline({
+          points: clamp(current.points - penalty, 0, 10000),
+          debtPoints: current.debtPoints + debt,
+          leisureLocked: true,
+          ledger: [entry(-penalty,
+            `TRAINING-MISS ${stats.percent}% // ${stats.remaining}/${stats.total} EXERCISES // STREAK ${streak}`, null),
+            ...current.ledger].slice(0, 100)
+        });
+      });
+      await saveConfig({ lastTrainingAuditDate: date, trainingMissStreak: streak });
+      playBuzz();
+      toast(`${quip('training')} (${stats.percent}% LEFT // -${penalty} PTS // DEBT +${debt})`, 'bad');
+      results.push({ date, percent: stats.percent, penalty, debt, streak });
+    }
+    date = addDays(date, 1);
+    guard += 1;
+  }
+  return { audited: results };
+}
+
+/** Visual damage level: 0–15, derived from debt, misses, overdue time and escalations. */
+export function getDamage() {
+  const state = getState();
+  const config = getConfig();
+  const now = Date.now();
+  const debt = state.discipline.debtPoints || 0;
+  const missedEntries = state.discipline.ledger.filter((item) =>
+    /miss/i.test(item.reason) && now - new Date(item.timestamp).getTime() < 7 * 86400000).length;
+  const grace = (Number(config.missGraceMinutes) || 30) * 60000;
+  let overdue = 0;
+  for (const block of state.blocks) {
+    if (block.status !== 'missed' || !block.dueAt) continue;
+    overdue += Math.max(0, now - new Date(block.dueAt).getTime() - grace) / 3600000;
+  }
+  const escalations = state.discipline.ledger.filter((item) =>
+    /AUTO-ESCALATION/.test(item.reason) &&
+    new Date(item.timestamp).toDateString() === new Date().toDateString()).length;
+  const training = trainingStatsFor();
+  const base =
+    0.42 * Math.min(debt / 45, 1) +
+    0.23 * Math.min(missedEntries / 6, 1) +
+    0.25 * Math.min(overdue / 48, 1) +
+    0.10 * Math.min(escalations / (Number(config.maxDailyEscalations) || 3), 1);
+  const score = clamp(
+    0.8 * base +
+    0.12 * training.ratio +
+    0.08 * Math.min((Number(config.trainingMissStreak) || 0) / 5, 1),
+    0, 1
+  );
+  const step = Math.min(15, Math.floor(score * 16));
+  return {
+    score,
+    step,
+    level: step >= 12 ? 'severe' : step >= 9 ? 'high' : step >= 6 ? 'mid' : step >= 3 ? 'low' : 'none',
+    debt, missedEntries, overdueHours: Math.round(overdue)
+  };
 }
 
 /** Flip the current energy level (persisted in localStorage via store config). */

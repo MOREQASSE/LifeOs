@@ -9,6 +9,7 @@ import {
 } from './store.js';
 import { testProviderConnection } from './ai-adapter.js';
 import { searchBookSuggestions } from './books-api.js';
+import { trainingStatsFor } from './discipline.js';
 
 const ENERGIES = ['peak', 'steady', 'low'];
 const DOMAINS = ['academics', 'training', 'reading', 'career', 'growth', 'community', 'leisure'];
@@ -121,6 +122,22 @@ function bodyShape(part, tag, attrs, stats) {
   </${tag}>`;
 }
 
+function dueLabel(block) {
+  if (!block.dueAt) return 'NO DEADLINE';
+  const due = new Date(block.dueAt).getTime();
+  const diff = due - Date.now();
+  if (diff < 0) return `OVERDUE ${Math.max(1, Math.ceil(-diff / 3600000))}H`;
+  if (diff < 86400000) return `DUE ${new Date(due).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
+  return `DUE ${new Date(due).toLocaleDateString([], { day: '2-digit', month: 'short' })}`;
+}
+
+function toLocalInput(iso) {
+  if (!iso) return '';
+  const date = new Date(iso);
+  const pad = (value) => String(value).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
 function recurrenceSelect(current = 'once', draftKey = '') {
   return `<select name="recurrence" ${draftKey ? `data-draft="${draftKey}"` : ''}>
     ${RECURRENCE.map((item) => `<option value="${item.id}" ${current === item.id ? 'selected' : ''}>${item.label}</option>`).join('')}
@@ -138,6 +155,7 @@ function bodyGroup(part, inner, stats) {
 function renderBodyMap(state) {
   const stats = bodyPartStats(state);
   const head = headStats(state);
+  const training = trainingStatsFor(todayStr());
   const total = BODY_PARTS.reduce((sum, part) => sum + stats[part].sets, 0);
   return `
     ${sectionHead('person-standing', 'Training body map', `<span class="section-count">${total} SETS / 7D</span>`)}
@@ -197,6 +215,9 @@ function renderBodyMap(state) {
       </svg>
       <div class="body-legend">
         ${BODY_LEVELS.map((level) => `<span style="background:${level.color}">${level.label}</span>`).join('')}
+      </div>
+      <div class="training-status ${training.remaining ? 'is-bad' : 'is-good'}">
+        ${ic('dumbbell', 11)} TODAY ${training.done}/${training.total} EXERCISES // ${training.percent}% LEFT
       </div>
       <div class="body-hint">TAP A BODY PART TO FILTER THE SPLIT MATRIX</div>
     </div>`;
@@ -277,7 +298,11 @@ function currentAiSettings() {
     provider,
     model: field?.value.trim() || '',
     apiKey: root?.querySelector('[data-draft="apiKey"]')?.value.trim() || '',
-    googleBooksKey: root?.querySelector('[data-draft="googleKey"]')?.value.trim() || ''
+    googleBooksKey: root?.querySelector('[data-draft="googleKey"]')?.value.trim() || '',
+    autoMissEnabled: root?.querySelector('[data-setting="autoMissEnabled"]')?.checked ?? true,
+    missGraceMinutes: Number(root?.querySelector('[data-setting="missGraceMinutes"]')?.value) || 30,
+    missEscalationHours: Number(root?.querySelector('[data-setting="missEscalationHours"]')?.value) || 4,
+    maxDailyEscalations: Number(root?.querySelector('[data-setting="maxDailyEscalations"]')?.value) || 3
   };
 }
 
@@ -642,6 +667,7 @@ function blockCard(block, energy) {
             <div class="field"><label>Weight</label><input name="disciplineWeight" type="number" value="${block.disciplineWeight || 0}"></div>
           </div>
           <div class="field"><label>Recurrence</label>${recurrenceSelect(block.recurrence || 'once')}</div>
+          <div class="field"><label>Due</label><input name="dueAt" type="datetime-local" value="${esc(toLocalInput(block.dueAt))}"></div>
           <div class="row"><button class="btn btn--sm btn--primary" type="submit">${ic('save', 11)} SAVE</button><button type="button" class="btn btn--sm" data-action="block-edit-cancel">CANCEL</button></div>
         </form>
       </div>
@@ -667,6 +693,7 @@ function blockCard(block, energy) {
         ${block.recurrence && block.recurrence !== 'once'
           ? `<span class="chip chip--muted">${ic(RECURRENCE.find((r) => r.id === block.recurrence)?.icon || 'rotate-cw', 9)} ${esc((RECURRENCE.find((r) => r.id === block.recurrence) || RECURRENCE[0]).label)}</span>`
           : ''}
+        <span class="chip ${block.dueAt && new Date(block.dueAt).getTime() < Date.now() ? 'chip--crimson' : 'chip--muted'}">${ic('clock-3', 9)} ${esc(dueLabel(block))}</span>
         ${block.domain === 'leisure' && block.status === 'locked' ? `<span class="lock-flag">${ic('lock', 10)} LOCKED</span>` : ''}
       </div>
       <h3 class="block-title">${esc(block.title)}</h3>
@@ -786,6 +813,7 @@ function center(state, config) {
         <div class="field"><label>Minutes</label><input name="durationMinutes" type="number" min="5" value="30"></div>
         <div class="field"><label>Weight</label><input name="disciplineWeight" type="number" min="0" value="10"></div>
         <div class="field"><label>Recurrence</label>${recurrenceSelect('once', 'addBlockRecurrence')}</div>
+        <div class="field"><label>Due (blank = smart predict)</label><input name="dueAt" type="datetime-local" data-draft="addBlockDue"></div>
         <button class="btn btn--primary" type="submit">${ic('plus', 12)} ADD BLOCK</button>
       </div>
     </form>
@@ -825,6 +853,7 @@ function renderRoadmaps(state) {
               <div class="field"><label>Milestones // edit, remove or append</label>
                 ${rm.milestones.map((ms) => `<div class="milestone-edit-row">
                   <input name="ms_${esc(ms.id)}" value="${esc(ms.title)}">
+                  <input name="md_${esc(ms.id)}" value="${esc(ms.details || '')}" placeholder="Details → generates daily tasks">
                   <input type="hidden" name="done_${esc(ms.id)}" value="${ms.completed ? '1' : '0'}">
                   <button type="button" class="btn btn--sm btn--icon" data-action="milestone-delete" data-id="${esc(rm.id)}" data-milestone="${esc(ms.id)}" title="Remove milestone">${ic('trash-2', 11)}</button>
                 </div>`).join('') || '<div class="empty-state">No milestones</div>'}
@@ -1008,6 +1037,7 @@ function dock(state, config) {
           <div class="field"><label>Energy</label><select name="energyWindow">${ENERGIES.map((e) => `<option value="${e}" ${e === config.currentEnergyLevel ? 'selected' : ''}>${e}</option>`).join('')}</select></div>
         </div>
         <div class="field"><label>Recurrence</label>${recurrenceSelect('once', 'dockBlockRecurrence')}</div>
+        <input name="dueAt" type="datetime-local" data-draft="dockBlockDue" placeholder="Smart due time">
         <button class="btn btn--primary btn--block" type="submit">${ic('plus', 12)} ADD BLOCK</button>
       </form>
       <form class="dock-form" data-form="dock-path">
@@ -1044,6 +1074,12 @@ function dock(state, config) {
         </div>
         <div class="field"><label>${PROVIDERS[config.provider]?.keyless ? 'API key — not needed for this provider' : 'BYOK API key (local only)'}</label><input type="password" data-draft="apiKey" placeholder="${PROVIDERS[config.provider]?.keyless ? 'no key required' : 'sk-...'}" value="${esc(config.apiKeys[config.provider] || '')}"></div>
         <div class="field"><label>Google Books key (optional)</label><input type="password" data-draft="googleKey" value="${esc(config.googleBooksKey || '')}"></div>
+        <div class="field"><label><input type="checkbox" data-setting="autoMissEnabled" ${config.autoMissEnabled ? 'checked' : ''}> AUTO-MISS // 30 MIN GRACE</label></div>
+        <div class="form-row">
+          <div class="field"><label>Grace min</label><input type="number" min="0" data-setting="missGraceMinutes" value="${config.missGraceMinutes}"></div>
+          <div class="field"><label>Escalate h</label><input type="number" min="1" data-setting="missEscalationHours" value="${config.missEscalationHours}"></div>
+          <div class="field"><label>Daily cap</label><input type="number" min="1" data-setting="maxDailyEscalations" value="${config.maxDailyEscalations}"></div>
+        </div>
         <div class="row">
           <button class="btn btn--sm" data-action="ai-settings-save">${ic('save', 12)} SAVE AI SETTINGS</button>
           <button class="btn btn--sm" data-action="test-ai">${ic('plug-zap', 12)} TEST CONNECTION</button>
@@ -1321,9 +1357,11 @@ function onSubmit(event) {
         title: get('title'), domain: get('domain'), energyWindow: get('energyWindow'),
         durationMinutes: Number(get('durationMinutes')) || 30,
         disciplineWeight: Number(get('disciplineWeight')) || 0,
-        recurrence: get('recurrence') || 'once'
+        recurrence: get('recurrence') || 'once',
+        dueAt: get('dueAt') ? new Date(get('dueAt')).toISOString() : undefined,
+        autoMiss: true
       });
-      drafts.blockTitle = '';
+      drafts.blockTitle = ''; drafts.addBlockDue = '';
       break;
     case 'roadmap-edit': {
       const original = ctx.getRoadmap(form.dataset.id);
@@ -1331,6 +1369,7 @@ function onSubmit(event) {
         const milestones = original.milestones.map((ms) => ({
           ...ms,
           title: String(data.get(`ms_${ms.id}`) ?? ms.title).trim() || ms.title,
+          details: String(data.get(`md_${ms.id}`) ?? ms.details ?? '').trim(),
           completed: data.get(`done_${ms.id}`) === '1'
         }));
         const extra = String(data.get('newMilestone') ?? '').trim();
@@ -1364,7 +1403,9 @@ function onSubmit(event) {
         title: get('title'), domain: get('domain'), energyWindow: get('energyWindow'),
         durationMinutes: Number(get('durationMinutes')) || 30,
         disciplineWeight: Number(get('disciplineWeight')) || 0,
-        recurrence: get('recurrence') || 'once'
+        recurrence: get('recurrence') || 'once',
+        dueAt: get('dueAt') ? new Date(get('dueAt')).toISOString() : null,
+        autoMiss: true
       });
       editingBlock = null;
       break;
@@ -1400,9 +1441,11 @@ function onSubmit(event) {
       ctx.addBlock({
         title: get('title'), domain: get('domain'), energyWindow: get('energyWindow'),
         durationMinutes: 30, disciplineWeight: 10,
-        recurrence: get('recurrence') || 'once'
+        recurrence: get('recurrence') || 'once',
+        dueAt: get('dueAt') ? new Date(get('dueAt')).toISOString() : undefined,
+        autoMiss: true
       });
-      drafts.dockBlock = '';
+      drafts.dockBlock = ''; drafts.dockBlockDue = '';
       break;
     case 'dock-path':
       ctx.addRoadmap({ title: get('title'), domain: get('domain'), deadline: null, milestones: [] });
@@ -1453,7 +1496,7 @@ async function testAiSettings() {
 }
 
 function saveAiSettings() {
-  const { provider, model, apiKey, googleBooksKey } = currentAiSettings();
+  const { provider, model, apiKey, googleBooksKey, autoMissEnabled, missGraceMinutes, missEscalationHours, maxDailyEscalations } = currentAiSettings();
   if (!model) { setSettingsFeedback('ERROR // PICK A MODEL BEFORE SAVING', 'bad'); return; }
   if (!PROVIDERS[provider]?.keyless && !apiKey) {
     setSettingsFeedback(`ERROR // ${provider.toUpperCase()} NEEDS AN API KEY`, 'bad');
@@ -1464,7 +1507,11 @@ function saveAiSettings() {
     provider,
     models: { ...config.models, [provider]: model },
     apiKeys: { ...config.apiKeys, [provider]: apiKey },
-    googleBooksKey
+    googleBooksKey,
+    autoMissEnabled,
+    missGraceMinutes,
+    missEscalationHours,
+    maxDailyEscalations
   });
   setSettingsFeedback('SAVED ON THIS DEVICE // KEYS NEVER LEAVE YOUR BROWSER', 'ok');
   ctx?.notify('AI SETTINGS SAVED LOCALLY', 'good');

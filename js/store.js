@@ -58,6 +58,12 @@ export const DEFAULT_CONFIG = Object.freeze({
   },
   googleBooksKey: '',
   workoutCategories: ['chest', 'biceps', 'triceps', 'shoulders', 'back', 'abs', 'legs', 'cardio'],
+  autoMissEnabled: true,
+  missGraceMinutes: 30,
+  missEscalationHours: 4,
+  maxDailyEscalations: 3,
+  trainingMissStreak: 0,
+  lastTrainingAuditDate: null,
   uiMode: 'auto',
   soundEnabled: true,
   reducedMotion: false,
@@ -486,7 +492,9 @@ async function seed() {
 
   const block = (id, title, domain, energyWindow, durationMinutes, status, weight, order, roadmapId = null, isRecoveryTask = false, recurrence = 'once') => ({
     id: `blk_${id}`, date: today, title, domain, energyWindow, durationMinutes, status,
-    roadmapId, disciplineWeight: weight, isRecoveryTask, order, recurrence
+    roadmapId, disciplineWeight: weight, isRecoveryTask, order, recurrence,
+    dueAt: new Date(Date.now() + ({ peak: 2, steady: 4, low: 6 }[energyWindow] || 4) * 3600000).toISOString(),
+    autoMiss: true, missLevel: 0, lastEscalatedAt: null, completedAt: null
   });
 
   const blocks = [

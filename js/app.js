@@ -9,7 +9,8 @@ import {
   batch, PROVIDERS, defaultDiscipline, addWorkoutCategory
 } from './store.js';
 import {
-  setEnergy, rerouteDay, markMissed, completeBlock
+  setEnergy, rerouteDay, markMissed, completeBlock, auditMisses, auditTrainingMisses,
+  getDamage, predictDueAt
 } from './discipline.js';
 import { runAgentLoop } from './ai-adapter.js';
 import { addBook, updateBook, addBookWithMetadata } from './books-api.js';
@@ -61,6 +62,51 @@ async function redo() {
 }
 
 /* ------------------------------- UI router -------------------------------- */
+
+let damageCracks = null;
+
+function damageColor(step) {
+  const ratio = step / 15;
+  const hue = Math.round(73 * (1 - ratio));
+  const saturation = Math.round(78 + 8 * ratio);
+  const lightness = Math.round(60 - 22 * ratio);
+  return `hsl(${hue} ${saturation}% ${lightness}%)`;
+}
+
+function ensureDamageCracks() {
+  if (damageCracks) return;
+  damageCracks = document.createElement('div');
+  damageCracks.className = 'damage-cracks';
+  damageCracks.innerHTML = `
+    <svg viewBox="0 0 1000 700" preserveAspectRatio="none" aria-hidden="true">
+      <path class="crack crack--low" d="M60 0 L120 110 L96 180 L170 260 L140 340 L240 420 L210 520 L300 640" />
+      <path class="crack crack--low" d="M940 30 L880 120 L910 210 L830 300 L860 390 L760 480 L790 580 L700 690" />
+      <path class="crack crack--mid" d="M0 520 L130 470 L210 490 L300 430 L400 470 L500 410 L610 460 L720 400 L860 450 L1000 400" />
+      <path class="crack crack--mid" d="M260 0 L300 90 L260 160 L340 230 L300 320 L380 400 L350 500 L430 600" />
+      <path class="crack crack--high" d="M500 0 L490 80 L540 150 L510 240 L590 310 L560 400 L650 480 L620 570 L700 700" />
+      <path class="crack crack--high" d="M0 180 L90 210 L160 170 L240 220 L330 190 L420 250 L520 210 L620 270 L740 230 L860 290 L1000 250" />
+      <path class="crack crack--severe" d="M120 700 L180 600 L140 520 L230 450 L190 360 L280 290 L240 200 L330 130 L300 40" />
+      <path class="crack crack--severe" d="M880 700 L820 610 L870 530 L780 460 L830 370 L740 300 L790 220 L700 150 L740 60" />
+    </svg>`;
+  document.body.appendChild(damageCracks);
+}
+
+function applyDamage() {
+  const damage = getDamage();
+  const rootElement = document.documentElement;
+  rootElement.style.setProperty('--accent-volt', damageColor(damage.step));
+  rootElement.style.setProperty('--blood-alpha', (damage.step / 15).toFixed(3));
+  rootElement.dataset.damageStep = String(damage.step);
+  rootElement.dataset.damageLevel = damage.level;
+  ensureDamageCracks();
+}
+
+async function runAudit() {
+  await auditMisses();
+  await auditTrainingMisses();
+  applyDamage();
+  refresh();
+}
 
 function resolveMode() {
   const mode = getConfig().uiMode;
@@ -219,7 +265,7 @@ const ctx = {
   addBlock: (payload) => withUndo(async () => {
     if (!payload.title) return;
     const count = getState().blocks.filter((b) => b.date === todayStr()).length;
-    await upsert('blocks', {
+    const draft = {
       id: uid('blk'), date: todayStr(),
       title: payload.title,
       domain: payload.domain || 'academics',
@@ -230,8 +276,14 @@ const ctx = {
       disciplineWeight: Number(payload.disciplineWeight) || 0,
       isRecoveryTask: false,
       order: count + 1,
-      recurrence: ['once', 'daily', 'weekly'].includes(payload.recurrence) ? payload.recurrence : 'once'
-    });
+      recurrence: ['once', 'daily', 'weekly'].includes(payload.recurrence) ? payload.recurrence : 'once',
+      autoMiss: payload.autoMiss !== false,
+      missLevel: 0,
+      lastEscalatedAt: null,
+      completedAt: null
+    };
+    draft.dueAt = payload.dueAt || predictDueAt(draft);
+    await upsert('blocks', draft);
     playClick();
     toastQuip('add', 'good');
   }),
@@ -518,10 +570,14 @@ function handleDeepLink() {
 async function boot() {
   try {
     await init();
+    if (!getConfig().lastTrainingAuditDate) {
+      saveConfig({ lastTrainingAuditDate: todayStr(), trainingMissStreak: 0 });
+    }
     configureFx(getConfig());
     let currentModeSetting = getConfig().uiMode;
     subscribe(({ config }) => {
       configureFx(config);
+      applyDamage();
       if (config.uiMode !== currentModeSetting) {
         currentModeSetting = config.uiMode;
         applyMode();
@@ -537,7 +593,15 @@ async function boot() {
     registerShortcuts();
 
     applyMode();
+    applyDamage();
     handleDeepLink();
+    runAudit();
+
+    setInterval(() => { runAudit(); }, 60000);
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') runAudit();
+    });
+    window.addEventListener('focus', () => { runAudit(); });
 
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', () => {
