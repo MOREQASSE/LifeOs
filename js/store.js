@@ -57,7 +57,10 @@ export const DEFAULT_CONFIG = Object.freeze({
     openrouter: 'meta-llama/llama-3.3-70b-instruct'
   },
   googleBooksKey: '',
-  workoutCategories: ['chest', 'biceps', 'triceps', 'shoulders', 'back', 'abs', 'legs', 'cardio'],
+  workoutCategories: [
+    'upper chest', 'lower chest', 'shoulders', 'biceps', 'triceps', 'forearms',
+    'lats', 'traps', 'lower back', 'abs', 'quads', 'hamstrings', 'glutes', 'calves', 'cardio'
+  ],
   autoMissEnabled: true,
   missGraceMinutes: 30,
   missEscalationHours: 4,
@@ -164,9 +167,16 @@ function loadConfig() {
         migrated = true;
       }
     }
+    const legacySplit = {
+      chest: ['upper chest', 'lower chest'],
+      legs: ['quads', 'hamstrings', 'glutes', 'calves'],
+      back: ['lats', 'traps', 'lower back'],
+      obliques: ['abs']
+    };
+    const expandCategory = (category) => legacySplit[String(category).toLowerCase()] || [category];
     cfg.workoutCategories = [...new Set([
       ...DEFAULT_CONFIG.workoutCategories,
-      ...(Array.isArray(cfg.workoutCategories) ? cfg.workoutCategories : [])
+      ...(Array.isArray(cfg.workoutCategories) ? cfg.workoutCategories : []).flatMap(expandCategory)
     ])].filter(Boolean);
     if (migrated) localStorage.setItem(CONFIG_KEY, JSON.stringify(cfg));
     return cfg;
@@ -189,10 +199,18 @@ export function getConfig() { return clone(config); }
 /** Registered workout categories survive deletion of every exercise inside them. */
 export function getWorkoutCategories() {
   const registered = Array.isArray(config.workoutCategories) ? config.workoutCategories : [];
+  const legacySplit = {
+    chest: ['upper chest', 'lower chest'],
+    legs: ['quads', 'hamstrings', 'glutes', 'calves'],
+    back: ['lats', 'traps', 'lower back'],
+    obliques: ['abs']
+  };
   const inUse = state.workouts
     .flatMap((workout) => [workout.category, ...(workout.additionalCategories || [])])
-    .filter(Boolean);
+    .filter(Boolean)
+    .flatMap((category) => legacySplit[String(category).toLowerCase()] || [category]);
   return [...new Set([...registered, ...inUse])]
+    .filter((category) => !Object.prototype.hasOwnProperty.call(legacySplit, String(category).toLowerCase()))
     .sort((a, b) => String(a).localeCompare(String(b)));
 }
 

@@ -69,17 +69,149 @@ const BODY_LEVELS = [
   { label: 'HEAVY', color: '#5BC8FF' },
   { label: 'BEAST', color: '#22C55E' }
 ];
-const BODY_PARTS = ['shoulders', 'chest', 'biceps', 'triceps', 'abs', 'back', 'legs', 'cardio'];
+const BODY_PARTS = [
+  'upper chest', 'lower chest', 'shoulders', 'biceps', 'triceps', 'forearms',
+  'lats', 'traps', 'lower back', 'abs', 'quads', 'hamstrings', 'glutes', 'calves', 'cardio'
+];
+
+/** Gym names for the bundled front/back SVG (data-muscle → dropdown category). */
+const MUSCLE_TO_CATEGORY = {
+  'lower-chest': 'lower chest',
+  'upper-chest': 'upper chest',
+  triceps: 'triceps',
+  'side-delts': 'shoulders',
+  'front-delts': 'shoulders',
+  'rear-delts': 'shoulders',
+  biceps: 'biceps',
+  lats: 'lats',
+  forearms: 'forearms',
+  abs: 'abs',
+  obliques: 'abs',
+  hamstrings: 'hamstrings',
+  quads: 'quads',
+  glutes: 'glutes',
+  traps: 'traps',
+  calves: 'calves',
+  'lower-back': 'lower back',
+  head: 'head'
+};
+
+/** Legacy category names expand into the new gym categories. */
+const CATEGORY_ALIASES = {
+  chest: ['upper chest', 'lower chest'],
+  legs: ['quads', 'hamstrings', 'glutes', 'calves'],
+  back: ['lats', 'traps', 'lower back'],
+  obliques: ['abs']
+};
+
+function expandCategories(categories) {
+  return [...new Set((categories || []).flatMap((category) => {
+    const key = String(category || '').toLowerCase();
+    return CATEGORY_ALIASES[key] || [category];
+  }).filter(Boolean))];
+}
+
+let bodySvgTemplate = null;
+let bodySvgPromise = null;
+let lastBodyStats = null;
+let lastHeadStats = null;
+
+function loadBodySvg() {
+  if (bodySvgPromise) return bodySvgPromise;
+  bodySvgPromise = fetch('./assets/male-body.svg')
+    .then((response) => {
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      return response.text();
+    })
+    .then((text) => {
+      bodySvgTemplate = new DOMParser().parseFromString(text, 'image/svg+xml').documentElement;
+      ctx?.refresh();
+    })
+    .catch((error) => console.warn('[LifeOS] body SVG unavailable, using fallback map', error));
+  return bodySvgPromise;
+}
+
+function renderRealBodySvg(stats, head) {
+  if (!bodySvgTemplate) return null;
+  const clone = bodySvgTemplate.cloneNode(true);
+  clone.setAttribute('class', 'body-real-svg');
+  clone.removeAttribute('id');
+  // The source duplicates the full front+back drawing inside two nested windows.
+  // Keep ONE copy of the paths (front left, back right) in a single <svg>.
+  const nested = [...clone.querySelectorAll('svg')];
+  if (nested.length) {
+    const first = nested[0];
+    [...first.childNodes].forEach((node) => clone.appendChild(node));
+    nested.forEach((node) => node.remove());
+    clone.setAttribute('viewBox', '-51 -14 637 614');
+  }
+  clone.querySelectorAll('path[data-muscle]').forEach((path) => {
+    const muscle = path.getAttribute('data-muscle');
+    const category = MUSCLE_TO_CATEGORY[muscle] || muscle;
+    const stat = category === 'head' ? head : stats[category];
+    if (!stat) return;
+    path.classList.add('body-part-real');
+    path.setAttribute('data-cat', category);
+    path.style.setProperty('--part-color', stat.color);
+    if (category === 'head') {
+      path.setAttribute('data-action', 'domain-filter');
+      path.setAttribute('data-value', 'mind');
+    } else {
+      path.setAttribute('data-action', 'category-filter');
+      path.setAttribute('data-value', category);
+    }
+    const title = document.createElementNS('http://www.w3.org/2000/svg', 'title');
+    title.textContent = category === 'head'
+      ? `HEAD // MIND // ${head.label} // ${head.sets} COMPLETED TASKS / 7D`
+      : `${category.toUpperCase()} // ${stat.label} // ${stat.sets} SETS // ${stat.reps} REPS // VOL ${stat.score}${stat.bodyweight ? ' // BODYWEIGHT' : ''} // LAST ${stat.last || 'NEVER'}`;
+    path.appendChild(title);
+  });
+  return clone.outerHTML;
+}
+
+function onBodyPointerOver(event) {
+  const tip = root?.querySelector('.body-pointer');
+  const target = event.target.closest?.('[data-cat]');
+  if (!tip || !target) {
+    if (tip) tip.hidden = true;
+    return;
+  }
+  const category = target.getAttribute('data-cat');
+  const stat = category === 'head' ? lastHeadStats : lastBodyStats?.[category];
+  if (!stat) { tip.hidden = true; return; }
+  const wrap = root.querySelector('.body-map');
+  const wrapRect = wrap.getBoundingClientRect();
+  const rect = target.getBoundingClientRect();
+  const name = stat.label && category !== 'head'
+    ? `${category.toUpperCase()}`
+    : 'HEAD // MIND';
+  tip.querySelector('strong').textContent = name;
+  tip.querySelector('small').textContent = category === 'head'
+    ? `${stat.label} // ${stat.sets} TASKS / 7D`
+    : `${stat.label} // VOL ${stat.score} // ${stat.sets} SETS`;
+  tip.hidden = false;
+  const tipRect = tip.getBoundingClientRect();
+  const centerX = rect.left + rect.width / 2 - wrapRect.left;
+  const left = Math.max(4, Math.min(wrapRect.width - tipRect.width - 4, centerX - tipRect.width / 2));
+  const above = rect.top - wrapRect.top > tipRect.height + 26;
+  const top = above
+    ? rect.top - wrapRect.top - tipRect.height - 12
+    : rect.bottom - wrapRect.top + 12;
+  tip.style.left = `${left}px`;
+  tip.style.top = `${top}px`;
+  tip.classList.toggle('is-below', !above);
+  tip.style.setProperty('--arrow-x', `${Math.max(14, Math.min(tipRect.width - 14, centerX - left))}px`);
+}
 
 function bodyPartStats(state) {
   const since = Date.now() - 7 * 86400000;
   const buckets = {};
 
   for (const workout of state.workouts) {
-    const categories = [...new Set([
+    const categories = expandCategories([
       workout.category,
       ...(workout.additionalCategories || [])
-    ])].map((category) => String(category || '').toLowerCase()).filter(Boolean);
+    ]).map((category) => String(category || '').toLowerCase()).filter(Boolean);
     for (const entry of (workout.history || [])) {
       if (new Date(entry.date).getTime() < since) continue;
       const sets = Math.max(0, Number(entry.sets) || 0);
@@ -180,7 +312,7 @@ function headStats(state) {
 }
 
 function bodyShape(part, tag, attrs, stats) {
-  const stat = stats[part];
+  const stat = stats[part] || { ...BODY_LEVELS[0], sets: 0, reps: 0, score: 0, sessions: 0, last: null };
   return `<${tag} class="body-part" data-action="category-filter" data-value="${part}" style="--part-color:${stat.color}" ${attrs}>
     <title>${part.toUpperCase()} // ${stat.label} // ${stat.sets} SETS / 7D // LAST ${stat.last || 'NEVER'}</title>
   </${tag}>`;
@@ -209,7 +341,7 @@ function recurrenceSelect(current = 'once', draftKey = '') {
 }
 
 function bodyGroup(part, inner, stats) {
-  const stat = stats[part];
+  const stat = stats[part] || { ...BODY_LEVELS[0], sets: 0, reps: 0, score: 0, sessions: 0, last: null };
   return `<g class="body-part-group" data-action="category-filter" data-value="${part}" style="--part-color:${stat.color}">
     <title>${part.toUpperCase()} // ${stat.label} // ${stat.sets} SETS // ${stat.reps} REPS // VOL ${stat.score} // ${stat.sessions} SESSIONS${stat.bodyweight ? ' // BODYWEIGHT' : ''}${stat.maxWeight ? ` // MAX ${stat.maxWeight}KG` : ''}${stat.maxReps ? ` // MAX ${stat.maxReps} REPS` : ''} // LAST ${stat.last || 'NEVER'}</title>
     ${inner}
@@ -220,11 +352,14 @@ function renderBodyMap(state) {
   const stats = bodyPartStats(state);
   const head = headStats(state);
   const training = trainingStatsFor(todayStr());
+  lastBodyStats = stats;
+  lastHeadStats = head;
   const total = BODY_PARTS.reduce((sum, part) => sum + stats[part].sets, 0);
+  const realSvg = renderRealBodySvg(stats, head);
   return `
     ${sectionHead('person-standing', 'Training body map', `<span class="section-count">${total} SETS / 7D</span>`)}
     <div class="body-map">
-      <svg viewBox="0 0 100 180" role="img" aria-label="Training progress by body part">
+      ${realSvg || `<svg viewBox="0 0 100 180" role="img" aria-label="Training progress by body part">
         ${bodyGroup('back', `
           <path class="body-part" d="M28 30 C36 23 64 23 72 30 L74 88 C70 96 30 96 26 88 Z" />
           <path class="body-detail" d="M30 42 Q50 35 70 42 M29 74 Q50 82 71 74" />
@@ -276,7 +411,8 @@ function renderBodyMap(state) {
           <path class="body-part" d="M54 164 Q53 168 56 169 Q62 169 63 163 Z" />
           <path class="body-detail" d="M39 111 Q43 114 47 111 M53 111 Q57 114 61 111 M40 143 Q42 146 45 143 M55 143 Q58 146 61 143" />
         `, stats)}
-      </svg>
+      </svg>`}
+      <div class="body-pointer" hidden><span class="body-pointer__arrow"></span><strong></strong><small></small></div>
       <div class="body-legend">
         ${BODY_LEVELS.map((level) => `<span style="background:${level.color}">${level.label}</span>`).join('')}
       </div>
@@ -1046,7 +1182,7 @@ function renderWorkoutGrid(state) {
   const categoriesOf = (w) => [w.category, ...(w.additionalCategories || [])].filter(Boolean);
   const workouts = activeCategory === 'all'
     ? state.workouts
-    : state.workouts.filter((w) => categoriesOf(w).includes(activeCategory));
+    : state.workouts.filter((w) => expandCategories(categoriesOf(w)).includes(activeCategory));
   return workouts.length ? workouts.map((w) => {
     const todaySets = (w.history || []).filter((item) => item.date === today).length;
     return editingWorkout === w.id ? `
@@ -1322,11 +1458,13 @@ function drawCharts(state) {
 export function mount(element, context) {
   root = element;
   ctx = context;
+  loadBodySvg();
   root.addEventListener('click', onClick);
   root.addEventListener('change', onChange);
   root.addEventListener('submit', onSubmit);
   root.addEventListener('input', onInput);
   root.addEventListener('pointerdown', onPointerDown);
+  root.addEventListener('pointerover', onBodyPointerOver);
   window.addEventListener('pointermove', onPointerMove);
   window.addEventListener('pointerup', onPointerUp);
   window.addEventListener('pointercancel', onPointerUp);
@@ -1339,6 +1477,7 @@ export function unmount() {
     root.removeEventListener('submit', onSubmit);
     root.removeEventListener('input', onInput);
     root.removeEventListener('pointerdown', onPointerDown);
+    root.removeEventListener('pointerover', onBodyPointerOver);
   }
   window.removeEventListener('pointermove', onPointerMove);
   window.removeEventListener('pointerup', onPointerUp);

@@ -11,6 +11,7 @@ const PRECACHE = [
   './css/mobile.css',
   './assets/icon-192.png',
   './assets/icon-512.png',
+  './assets/male-body.svg',
   './js/app.js',
   './js/store.js',
   './js/discipline.js',
