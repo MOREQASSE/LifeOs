@@ -376,15 +376,17 @@ const ctx = {
     await upsert('workouts', {
       id: uid('wo'),
       category: payload.category || 'custom',
+      additionalCategories: (payload.additionalCategories || []).slice(0, 2),
       name: payload.name,
       targetSets: Number(payload.targetSets) || 3,
       targetReps: payload.targetReps || '8-10',
       currentWeightKg: Number(payload.currentWeightKg) || 0,
+      isBodyweight: Boolean(payload.isBodyweight),
       notes: '',
       lastPerformed: null,
       history: []
     });
-    addWorkoutCategory(payload.category || 'custom');
+    [payload.category || 'custom', ...(payload.additionalCategories || [])].forEach(addWorkoutCategory);
     playClick();
     toastQuip('update', 'good');
   }),
@@ -392,7 +394,7 @@ const ctx = {
     const workout = getRecord('workouts', id);
     if (!workout) return;
     await upsert('workouts', { ...workout, ...patch, id: workout.id });
-    if (patch.category) addWorkoutCategory(patch.category);
+    [patch.category, ...(patch.additionalCategories || [])].filter(Boolean).forEach(addWorkoutCategory);
     playClick();
     toastQuip('update', 'good');
   }),
@@ -403,20 +405,23 @@ const ctx = {
   logSet: (id, payload) => withUndo(async () => {
     const workout = getRecord('workouts', id);
     if (!workout) return;
-    const weight = Number(payload.weightKg) || 0;
+    const bodyweight = Boolean(payload.isBodyweight || workout.isBodyweight);
+    const weight = bodyweight ? null : (Number(payload.weightKg) || 0);
     await upsert('workouts', {
       ...workout,
-      currentWeightKg: weight || workout.currentWeightKg,
+      isBodyweight: bodyweight,
+      currentWeightKg: bodyweight ? workout.currentWeightKg : (weight || workout.currentWeightKg),
       lastPerformed: todayStr(),
       history: [...(workout.history || []), {
         date: todayStr(),
         sets: Number(payload.sets) || 1,
         reps: Number(payload.reps) || 0,
-        weightKg: weight
+        weightKg: weight,
+        bodyweight
       }]
     });
     playClick();
-    toast(`${quip('set')} (${payload.sets}×${payload.reps} @ ${weight}kg)`, 'good');
+    toast(`${quip('set')} (${payload.sets}×${payload.reps} @ ${bodyweight ? 'BODYWEIGHT' : `${weight}kg`})`, 'good');
   }),
 
   addBook: (payload) => withUndo(async () => {

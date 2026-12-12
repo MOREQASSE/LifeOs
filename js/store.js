@@ -189,7 +189,9 @@ export function getConfig() { return clone(config); }
 /** Registered workout categories survive deletion of every exercise inside them. */
 export function getWorkoutCategories() {
   const registered = Array.isArray(config.workoutCategories) ? config.workoutCategories : [];
-  const inUse = state.workouts.map((workout) => workout.category).filter(Boolean);
+  const inUse = state.workouts
+    .flatMap((workout) => [workout.category, ...(workout.additionalCategories || [])])
+    .filter(Boolean);
   return [...new Set([...registered, ...inUse])]
     .sort((a, b) => String(a).localeCompare(String(b)));
 }

@@ -125,7 +125,13 @@ export const TOOL_DEFINITIONS = [
             properties: {
               id: str('Existing exercise id.'),
               name: str('Exercise name.'),
-              category: str('Category override.'),
+              category: str('Primary muscle/category.'),
+              additionalCategories: {
+                type: 'array',
+                description: 'Up to 2 supplementary muscles/categories for multi-muscle exercises.',
+                items: { type: 'string' }
+              },
+              isBodyweight: bool('Bodyweight / calisthenics exercise — weight is irrelevant.'),
               targetSets: num('Target sets.'),
               targetReps: str('Target rep scheme, e.g. 8-10.'),
               currentWeightKg: num('Current working weight.'),
@@ -393,23 +399,32 @@ async function manageWorkout(args = {}) {
 
   if (action === 'add_exercise') {
     const record = {
-      id: data.id || uid('wo'), category, name: data.name || 'New exercise',
+      id: data.id || uid('wo'), category,
+      additionalCategories: (Array.isArray(data.additionalCategories) ? data.additionalCategories : []).slice(0, 2),
+      name: data.name || 'New exercise',
       targetSets: Number(data.targetSets) || 3,
       targetReps: data.targetReps || '8-10',
       currentWeightKg: Number(data.currentWeightKg) || 0,
+      isBodyweight: Boolean(data.isBodyweight),
       notes: data.notes || '', lastPerformed: null, history: []
     };
     await upsert('workouts', record);
-    addWorkoutCategory(category);
-    return { ...summary('Exercise created', record), category };
+    [category, ...record.additionalCategories].forEach(addWorkoutCategory);
+    return { ...summary('Exercise created', record), category, additionalCategories: record.additionalCategories };
   }
   const target = findExercise(data, args.category);
   if (!target) throw new Error('Exercise not found. Add it first with add_exercise.');
 
   if (action === 'update_exercise') {
-    const record = { ...target, ...data, id: target.id, category: args.category || data.category || target.category };
+    const record = {
+      ...target, ...data, id: target.id, category: args.category || data.category || target.category,
+      additionalCategories: data.additionalCategories !== undefined
+        ? data.additionalCategories.slice(0, 2)
+        : (target.additionalCategories || [])
+    };
     await upsert('workouts', record);
-    return { ...summary('Exercise updated', record), category: record.category };
+    [record.category, ...record.additionalCategories].filter(Boolean).forEach(addWorkoutCategory);
+    return { ...summary('Exercise updated', record), category: record.category, additionalCategories: record.additionalCategories };
   }
   if (action === 'delete_exercise') {
     await removeRecord('workouts', target.id);

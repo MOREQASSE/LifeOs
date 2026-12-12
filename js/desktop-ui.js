@@ -75,14 +75,20 @@ function bodyPartStats(state) {
   const since = Date.now() - 7 * 86400000;
   const totals = {};
   for (const workout of state.workouts) {
-    const category = String(workout.category || '').toLowerCase();
-    if (!totals[category]) totals[category] = { sets: 0, last: null };
+    const categories = [...new Set([
+      workout.category,
+      ...(workout.additionalCategories || [])
+    ])].map((category) => String(category || '').toLowerCase()).filter(Boolean);
     const history = workout.history || [];
-    for (const entry of history) {
-      if (new Date(entry.date).getTime() >= since) totals[category].sets += Number(entry.sets) || 0;
-    }
-    if (workout.lastPerformed && (!totals[category].last || workout.lastPerformed > totals[category].last)) {
-      totals[category].last = workout.lastPerformed;
+    const recentSets = history
+      .filter((entry) => new Date(entry.date).getTime() >= since)
+      .reduce((sum, entry) => sum + (Number(entry.sets) || 0), 0);
+    for (const category of categories) {
+      if (!totals[category]) totals[category] = { sets: 0, last: null };
+      totals[category].sets += recentSets;
+      if (workout.lastPerformed && (!totals[category].last || workout.lastPerformed > totals[category].last)) {
+        totals[category].last = workout.lastPerformed;
+      }
     }
   }
   const result = {};
@@ -475,6 +481,7 @@ function onPointerUp() {
 
 function onInput(event) {
   const node = event.target;
+  if (node.dataset?.catNew) { syncCategoryFields(node.closest('form')); return; }
   if (node.dataset?.role !== 'book-search') return;
   clearTimeout(bookSearchTimer);
   const value = node.value;
@@ -886,22 +893,62 @@ function renderRoadmaps(state) {
     </div>`;
 }
 
-function categorySelect(state, draftKey) {
-  const categories = getWorkoutCategories();
-  return `<select name="category" data-draft="${draftKey}" data-change="wo-category">
-    ${categories.map((category) => `<option value="${esc(category)}">${esc(String(category).toUpperCase())}</option>`).join('')}
-    <option value="__new__">＋ ADD NEW CATEGORY</option>
+function categorySelect(state, draftKey, level = 1, selected = '', exclude = []) {
+  const categories = getWorkoutCategories().filter((category) => !exclude.includes(category));
+  const name = level === 1 ? 'category' : `additionalCategory${level - 1}`;
+  return `<select name="${name}" data-draft="${draftKey}" data-cat-level="${level}" data-change="wo-category" ${level === 1 ? 'required' : ''}>
+    <option value="">${level === 1 ? '— SELECT CATEGORY —' : '— ADDITIONAL (OPTIONAL) —'}</option>
+    ${selected && !categories.includes(selected) ? `<option value="${esc(selected)}" selected>${esc(selected.toUpperCase())}</option>` : ''}
+    ${categories.map((category) => `<option value="${esc(category)}" ${category === selected ? 'selected' : ''}>${esc(String(category).toUpperCase())}</option>`).join('')}
+    <option value="__new__" ${selected === '__new__' ? 'selected' : ''}>＋ ADD NEW CATEGORY</option>
   </select>`;
 }
 
-function newCategoryField(draftKey) {
-  return `<div class="field wo-new-category" hidden><label>New category</label><input name="newCategory" data-draft="${draftKey}" placeholder="e.g. forearms"></div>`;
+function newCategoryField(draftKey, level = 1) {
+  const name = level === 1 ? 'newCategory' : `newCategory${level}`;
+  return `<input class="wo-new-category" name="${name}" data-draft="${draftKey}" data-cat-new="${level}" placeholder="New category ${level}" hidden>`;
 }
 
-function resolveCategory(data) {
-  const selected = String(data.get('category') || '').trim();
-  if (selected && selected !== '__new__') return selected;
-  return String(data.get('newCategory') || '').trim() || 'custom';
+function categoryFields(state, prefix, selected = []) {
+  return [1, 2, 3].map((level) => `
+    <div class="field cat-field" data-cat-wrap="${level}" ${level > 1 ? 'hidden' : ''}>
+      <label>${level === 1 ? 'Primary category' : level === 2 ? 'Supplementary category' : 'Final category'}</label>
+      ${categorySelect(state, `${prefix}Cat${level}`, level, selected[level - 1] || '', selected.slice(0, level - 1))}
+      ${newCategoryField(`${prefix}New${level}`, level)}
+    </div>`).join('');
+}
+
+function syncCategoryFields(form) {
+  if (!form) return;
+  for (let level = 1; level <= 3; level += 1) {
+    const select = form.querySelector(`select[data-cat-level="${level}"]`);
+    const custom = form.querySelector(`input[data-cat-new="${level}"]`);
+    const wrap = form.querySelector(`[data-cat-wrap="${level}"]`);
+    if (custom) custom.hidden = select?.value !== '__new__';
+    if (level > 1 && wrap) {
+      const previous = form.querySelector(`select[data-cat-level="${level - 1}"]`);
+      const previousCustom = form.querySelector(`input[data-cat-new="${level - 1}"]`);
+      const value = previous?.value === '__new__'
+        ? String(previousCustom?.value || '').trim()
+        : String(previous?.value || '').trim();
+      wrap.hidden = !value;
+      if (!value && select) select.value = '';
+      if (!value && custom) { custom.hidden = true; custom.value = ''; }
+    }
+  }
+}
+
+function resolvedCategories(data) {
+  const categories = [];
+  for (let level = 1; level <= 3; level += 1) {
+    const key = level === 1 ? 'category' : `additionalCategory${level - 1}`;
+    let value = String(data.get(key) || '').trim();
+    if (value === '__new__') {
+      value = String(data.get(level === 1 ? 'newCategory' : `newCategory${level}`) || '').trim();
+    }
+    if (value && !categories.includes(value)) categories.push(value);
+  }
+  return categories;
 }
 
 function renderCategoryChips(state) {
@@ -910,13 +957,18 @@ function renderCategoryChips(state) {
 }
 
 function renderWorkoutGrid(state) {
-  const workouts = activeCategory === 'all' ? state.workouts : state.workouts.filter((w) => w.category === activeCategory);
-  return workouts.length ? workouts.map((w) => editingWorkout === w.id ? `
+  const today = todayStr();
+  const categoriesOf = (w) => [w.category, ...(w.additionalCategories || [])].filter(Boolean);
+  const workouts = activeCategory === 'all'
+    ? state.workouts
+    : state.workouts.filter((w) => categoriesOf(w).includes(activeCategory));
+  return workouts.length ? workouts.map((w) => {
+    const todaySets = (w.history || []).filter((item) => item.date === today).length;
+    return editingWorkout === w.id ? `
     <article class="workout-card is-editing">
       <form class="entity-edit" data-form="workout-edit" data-id="${esc(w.id)}">
         <div class="field"><label>Exercise</label><input name="name" value="${esc(w.name)}"></div>
-        <div class="field"><label>Category</label>${categorySelect(state, `woEditCat_${w.id}`)}</div>
-        ${newCategoryField(`woEditNew_${w.id}`)}
+        ${categoryFields(state, `woEdit_${w.id}`, [w.category, ...(w.additionalCategories || [])])}
         <div class="form-row">
           <div class="field"><label>Sets</label><input name="targetSets" type="number" value="${w.targetSets}"></div>
           <div class="field"><label>Reps</label><input name="targetReps" value="${esc(w.targetReps)}"></div>
@@ -925,10 +977,11 @@ function renderWorkoutGrid(state) {
         <div class="row"><button class="btn btn--sm btn--primary" type="submit">${ic('save', 11)} SAVE</button><button type="button" class="btn btn--sm" data-action="workout-edit-cancel">CANCEL</button></div>
       </form>
     </article>` : `
-    <article class="workout-card">
+    <article class="workout-card ${todaySets ? 'is-logged' : ''}">
       <div class="exercise-head">
-        <div><div class="exercise-name">${ic('dumbbell', 13)} ${esc(w.name)}</div><div class="exercise-meta">${esc(w.category.toUpperCase())} // ${w.targetSets} SETS × ${esc(w.targetReps)} REPS // ${w.currentWeightKg} KG</div></div>
+        <div><div class="exercise-name">${ic('dumbbell', 13)} ${esc(w.name)}</div><div class="exercise-meta">${categoriesOf(w).map((c) => esc(String(c).toUpperCase())).join(' + ')} // ${w.targetSets} SETS × ${esc(w.targetReps)} REPS // ${w.currentWeightKg} KG</div></div>
         <div class="row">
+          ${todaySets ? `<span class="chip chip--muted">${ic('check', 9)} ${todaySets} TODAY</span>` : ''}
           <button class="btn btn--sm btn--icon" data-action="workout-edit" data-id="${esc(w.id)}" title="Edit">${ic('pencil', 12)}</button>
           <button class="btn btn--sm btn--icon" data-action="workout-delete" data-id="${esc(w.id)}" title="Delete">${ic('trash-2', 12)}</button>
         </div>
@@ -939,8 +992,9 @@ function renderWorkoutGrid(state) {
         <div class="field"><label>Kg</label><input name="weightKg" type="number" step="0.5" value="${w.currentWeightKg}"></div>
         <button class="btn btn--sm btn--primary" type="submit">${ic('plus', 11)} LOG SET</button>
       </form>
-      <div class="history-line">${ic('calendar-days', 10)} LAST: ${w.lastPerformed || 'NEVER'} // ${(w.history || []).length} LOGGED SETS</div>
-    </article>`).join('') : '<div class="empty-state">No exercises in this category.</div>';
+      <div class="history-line">${ic('calendar-days', 10)} LAST: ${w.lastPerformed || 'NEVER'} // ${todaySets} TODAY // ${(w.history || []).length} TOTAL</div>
+    </article>`;
+  }).join('') : '<div class="empty-state">No exercises in this category.</div>';
 }
 
 function renderTraining(state) {
@@ -948,8 +1002,7 @@ function renderTraining(state) {
     <div class="category-chips">${renderCategoryChips(state)}</div>
     <form class="form-row" data-form="workout-form" style="margin-bottom:12px">
       <div class="field"><label>Exercise</label><input name="name" data-draft="woName" placeholder="e.g. Incline dumbbell press" required></div>
-      <div class="field"><label>Category</label>${categorySelect(state, 'woCategory')}</div>
-      ${newCategoryField('woNewCategory')}
+      ${categoryFields(state, 'wo')}
       <div class="field"><label>Sets</label><input name="targetSets" type="number" value="3"></div>
       <div class="field"><label>Reps</label><input name="targetReps" value="8-10"></div>
       <div class="field"><label>Weight kg</label><input name="currentWeightKg" type="number" step="0.5" value="0"></div>
@@ -1049,8 +1102,7 @@ function dock(state, config) {
       <form class="dock-form" data-form="dock-lift">
         <div class="dock-form__head">${ic('dumbbell', 13)} QUICK LIFT</div>
         <input name="name" data-draft="dockLift" placeholder="Exercise name" required>
-        ${categorySelect(state, 'dockLiftCat')}
-        ${newCategoryField('dockLiftNewCat')}
+        ${categoryFields(state, 'dockLift')}
         <button class="btn btn--primary btn--block" type="submit">${ic('plus', 12)} ADD EXERCISE</button>
       </form>
       <form class="dock-form" data-form="dock-book">
@@ -1207,6 +1259,9 @@ export function unmount() {
 }
 
 function afterRender(state) {
+  root.querySelectorAll('form').forEach((form) => {
+    if (form.querySelector('[data-cat-level]')) syncCategoryFields(form);
+  });
   drawCharts(state);
   const log = document.getElementById('desktop-chat-log');
   if (log) log.scrollTop = log.scrollHeight;
@@ -1333,10 +1388,7 @@ function onChange(event) {
   if (!ctx) return;
   if (node.dataset.change === 'book-status') ctx.updateBook(node.dataset.id, { status: node.value });
   if (node.dataset.change === 'block-link') ctx.linkBlock(node.dataset.id, node.value || null);
-  if (node.dataset.change === 'wo-category') {
-    const wrap = node.closest('form')?.querySelector('.wo-new-category');
-    if (wrap) wrap.hidden = node.value !== '__new__';
-  }
+  if (node.dataset.change === 'wo-category') syncCategoryFields(node.closest('form'));
   if (node.dataset.change === 'ai-provider') {
     saveConfig({ provider: node.value });
     if (node.value === 'openrouter') refreshModelOptions('openrouter', 'aiModel');
@@ -1390,13 +1442,16 @@ function onSubmit(event) {
       });
       drafts.rmTitle = ''; drafts.rmMilestones = '';
       break;
-    case 'workout-form':
+    case 'workout-form': {
+      const categories = resolvedCategories(data);
       ctx.addWorkout({
-        name: get('name'), category: resolveCategory(data),
+        name: get('name'), category: categories[0] || 'custom', additionalCategories: categories.slice(1),
         targetSets: Number(get('targetSets')) || 3, targetReps: get('targetReps') || '8-10',
         currentWeightKg: Number(get('currentWeightKg')) || 0
       });
-      drafts.woName = ''; drafts.woCategory = ''; drafts.woNewCategory = '';
+      drafts.woName = '';
+      break;
+    }
       break;
     case 'block-edit':
       ctx.updateBlock(form.dataset.id, {
@@ -1409,13 +1464,16 @@ function onSubmit(event) {
       });
       editingBlock = null;
       break;
-    case 'workout-edit':
+    case 'workout-edit': {
+      const categories = resolvedCategories(data);
       ctx.updateWorkout(form.dataset.id, {
-        name: get('name'), category: resolveCategory(data),
+        name: get('name'), category: categories[0] || 'custom', additionalCategories: categories.slice(1),
         targetSets: Number(get('targetSets')) || 3, targetReps: get('targetReps') || '8-10',
         currentWeightKg: Number(get('currentWeightKg')) || 0
       });
       editingWorkout = null;
+      break;
+    }
       break;
     case 'book-edit':
       ctx.updateBook(form.dataset.id, {
@@ -1451,9 +1509,12 @@ function onSubmit(event) {
       ctx.addRoadmap({ title: get('title'), domain: get('domain'), deadline: null, milestones: [] });
       drafts.dockPath = '';
       break;
-    case 'dock-lift':
-      ctx.addWorkout({ name: get('name'), category: resolveCategory(data), targetSets: 3, targetReps: '8-10', currentWeightKg: 0 });
-      drafts.dockLift = ''; drafts.dockLiftCat = ''; drafts.dockLiftNewCat = '';
+    case 'dock-lift': {
+      const categories = resolvedCategories(data);
+      ctx.addWorkout({ name: get('name'), category: categories[0] || 'custom', additionalCategories: categories.slice(1), targetSets: 3, targetReps: '8-10', currentWeightKg: 0 });
+      drafts.dockLift = '';
+      break;
+    }
       break;
     case 'dock-book':
       ctx.addBook({ title: get('title') });
