@@ -430,6 +430,7 @@
 
 .roadmap-card, .workout-card, .book-card { border: var(--border-thin); padding: 9px; background: #fff; box-shadow: var(--shadow-hard-sm); }
 .workout-card.is-logged { background: #CDEBCE; border-color: #2F7D3A; }
+.book-card.is-finished { background: #CDEBCE; border-color: #2F7D3A; }
 .cat-field { min-width: 0; }
 .cat-field [hidden], .wo-new-category[hidden] { display: none !important; }
 .roadmap-card { display: grid; grid-template-columns: 5px 1fr; gap: 9px; }

@@ -9,7 +9,7 @@ import {
 } from './store.js';
 import { testProviderConnection } from './ai-adapter.js';
 import { searchBookSuggestions } from './books-api.js';
-import { trainingStatsFor } from './discipline.js';
+import { trainingStatsFor, totalExerciseCompletions, isExerciseDoneToday } from './discipline.js';
 
 const ENERGIES = ['peak', 'steady', 'low'];
 const DOMAINS = ['academics', 'training', 'reading', 'career', 'growth', 'community', 'leisure'];
@@ -162,7 +162,7 @@ function renderRealBodySvg(stats, head) {
     }
     const title = document.createElementNS('http://www.w3.org/2000/svg', 'title');
     title.textContent = category === 'head'
-      ? `HEAD // MIND // ${head.label} // ${head.sets} COMPLETED TASKS / 7D`
+      ? `HEAD // MIND // ${head.label} // SCORE ${head.score}`
       : `${category.toUpperCase()} // ${stat.label} // ${stat.sets} SETS // ${stat.reps} REPS // VOL ${stat.score}${stat.bodyweight ? ' // BODYWEIGHT' : ''} // LAST ${stat.last || 'NEVER'}`;
     path.appendChild(title);
   });
@@ -187,7 +187,7 @@ function onBodyPointerOver(event) {
     : 'HEAD // MIND';
   tip.querySelector('strong').textContent = name;
   tip.querySelector('small').textContent = category === 'head'
-    ? `${stat.label} // ${stat.sets} TASKS / 7D`
+    ? `${stat.label} // SCORE ${stat.score}`
     : `${stat.label} // VOL ${stat.score} // ${stat.sets} SETS`;
   tip.hidden = false;
   const tipRect = tip.getBoundingClientRect();
@@ -300,13 +300,22 @@ function headStats(state) {
     if (new Date(block.date).getTime() >= since) counts[block.domain] += 1;
   }
   const total = Object.values(counts).reduce((sum, value) => sum + value, 0);
-  const level = total <= 0 ? 0 : total < 3 ? 1 : total < 6 ? 2 : total < 10 ? 3 : 4;
+  const finishedBooks = state.books.filter((book) =>
+    book.status === 'finished' &&
+    (!book.finishedAt || new Date(book.finishedAt).getTime() >= since)).length;
+  const readingBooks = state.books.filter((book) => book.status === 'reading').length;
+  // Mind score: completed study blocks + finished books (full) + books in progress (quarter each).
+  const score = total + finishedBooks + readingBooks * 0.25;
+  const level = score <= 0 ? 0 : score < 3 ? 1 : score < 6 ? 2 : score < 10 ? 3 : 4;
   return {
     sets: total,
+    score: Math.round(score * 100) / 100,
+    finishedBooks,
+    readingBooks,
     last: null,
     level,
     counts,
-    label: `${BODY_LEVELS[level].label} // A${counts.academics} R${counts.reading} C${counts.career}`,
+    label: `${BODY_LEVELS[level].label} // A${counts.academics} R${counts.reading} C${counts.career} // BOOKS F${finishedBooks} +${readingBooks}R`,
     color: BODY_LEVELS[level].color
   };
 }
@@ -781,9 +790,13 @@ function rail(state, config) {
     </div>`;
   }).join('');
 
+  const trainingDoneToday = state.workouts.filter((w) => isExerciseDoneToday(w)).length;
+  const booksFinishedToday = state.books.filter((b) =>
+    b.status === 'finished' && b.finishedAt && b.finishedAt.slice(0, 10) === todayStr()).length;
   const counts = DOMAINS.map((domain) => ({
     domain,
-    count: state.blocks.filter((b) => b.date === todayStr() && b.domain === domain).length
+    count: state.blocks.filter((b) => b.date === todayStr() && b.domain === domain).length +
+      (domain === 'training' ? trainingDoneToday : domain === 'reading' ? booksFinishedToday : 0)
   }));
   const maxDebt = 45;
   const today = todayBlocks(state);
@@ -834,7 +847,7 @@ function rail(state, config) {
     </section>
 
     <section class="card" data-region="rail-balance">
-      ${sectionHead('radar', 'Domain balance', `<span class="section-count">CLOSED BLOCKS</span>`)}
+      ${sectionHead('radar', 'Domain balance', `<span class="section-count">CLOSED WORK</span>`)}
       <div class="chart-wrap chart-wrap--radar"><canvas id="domain-chart"></canvas></div>
     </section>
 
@@ -1262,7 +1275,7 @@ function renderBooks(state) {
             <div class="row"><button class="btn btn--sm btn--primary" type="submit">${ic('save', 11)} SAVE</button><button type="button" class="btn btn--sm" data-action="book-edit-cancel">CANCEL</button></div>
           </form>
         </article>` : `
-        <article class="book-card">
+        <article class="book-card ${book.status === 'finished' ? 'is-finished' : ''}">
           ${book.coverUrl
             ? `<img class="book-cover" src="${esc(book.coverUrl)}" alt="" loading="lazy" referrerpolicy="no-referrer">`
             : `<div class="book-cover book-cover--placeholder">${ic('book-open', 20)}</div>`}
@@ -1431,7 +1444,10 @@ function drawCharts(state) {
   }
 
   const domains = ['academics', 'training', 'reading', 'career', 'growth', 'community'];
-  const counts = domains.map((domain) => state.blocks.filter((b) => b.domain === domain && b.status === 'completed').length);
+  const exerciseDays = totalExerciseCompletions();
+  const finishedBooks = state.books.filter((b) => b.status === 'finished').length;
+  const counts = domains.map((domain) => state.blocks.filter((b) => b.domain === domain && b.status === 'completed').length +
+    (domain === 'training' ? exerciseDays : domain === 'reading' ? finishedBooks : 0));
   const balance = document.getElementById('domain-chart');
   if (balance) {
     charts.push(new window.Chart(balance, {
@@ -1439,7 +1455,7 @@ function drawCharts(state) {
       data: {
         labels: domains,
         datasets: [{
-          label: 'Completed blocks', data: counts,
+          label: 'Completed work', data: counts,
           backgroundColor: 'rgba(216,255,62,.35)', borderColor: '#0D0D0D', borderWidth: 2,
           pointBackgroundColor: '#0D0D0D', pointRadius: 3
         }]

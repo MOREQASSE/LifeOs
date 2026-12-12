@@ -627,7 +627,7 @@ function gymPanel(state) {
               <div class="row"><button class="tap-btn" type="submit">${ic('save', 12)} SAVE</button><button type="button" class="tap-btn tap-btn--mini" data-action="book-edit-cancel">CANCEL</button></div>
             </form>
           </article>` : `
-          <article class="book-m">
+          <article class="book-m ${book.status === 'finished' ? 'is-finished' : ''}">
             ${book.coverUrl ? `<img class="book-m__cover" src="${esc(book.coverUrl)}" alt="" loading="lazy" referrerpolicy="no-referrer">`
               : `<div class="book-m__cover book-m__cover--placeholder">${ic('book-open', 20)}</div>`}
             <div class="book-m__body">

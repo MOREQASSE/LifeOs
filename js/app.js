@@ -10,7 +10,7 @@ import {
 } from './store.js';
 import {
   setEnergy, rerouteDay, markMissed, completeBlock, auditMisses, auditTrainingMisses,
-  getDamage, predictDueAt
+  getDamage, predictDueAt, awardTrainingCompletion, awardBookCompletion
 } from './discipline.js';
 import { runAgentLoop } from './ai-adapter.js';
 import { addBook, updateBook, addBookWithMetadata } from './books-api.js';
@@ -460,8 +460,9 @@ const ctx = {
         bodyweight
       }]
     });
+    const awarded = await awardTrainingCompletion(workout, Number(payload.sets) || 1);
     playClick();
-    toast(`${quip('set')} (${payload.sets}×${payload.reps} @ ${bodyweight ? 'BODYWEIGHT' : `${weight}kg`})`, 'good');
+    toast(`${quip('set')} (${payload.sets}×${payload.reps} @ ${bodyweight ? 'BODYWEIGHT' : `${weight}kg`})${awarded ? ' // TARGET HIT +1 PT' : ''}`, 'good');
   }),
 
   addBook: (payload) => withUndo(async () => {
@@ -476,9 +477,19 @@ const ctx = {
     return book;
   }),
   updateBook: (id, patch) => withUndo(async () => {
-    await updateBook(id, patch);
-    if (patch.status === 'finished') { playChord(); confettiBurst({ particleCount: 80 }); toastQuip('bookDone', 'good'); }
-    else playUiTick();
+    const before = getRecord('books', id);
+    const finishing = Boolean(before && patch.status === 'finished' && before.status !== 'finished');
+    const award = finishing && !before.momentumAwarded;
+    const nextPatch = finishing
+      ? { ...patch, finishedAt: new Date().toISOString(), momentumAwarded: award ? true : before.momentumAwarded }
+      : (patch.status && patch.status !== 'finished' ? { ...patch, finishedAt: null } : patch);
+    await updateBook(id, nextPatch);
+    if (award) await awardBookCompletion(before);
+    if (patch.status === 'finished') {
+      playChord();
+      confettiBurst({ particleCount: 80 });
+      toast(award ? `${quip('bookDone')} (+1 PT)` : quip('bookDone'), 'good');
+    } else playUiTick();
   }),
   deleteBook: (id) => withUndo(async () => {
     await removeRecord('books', id);

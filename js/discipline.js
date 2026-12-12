@@ -317,6 +317,62 @@ export async function auditMisses() {
   return { marked, escalated };
 }
 
+function setsLoggedOn(workout, date) {
+  return (workout.history || [])
+    .filter((item) => item.date === date)
+    .reduce((sum, item) => sum + (Number(item.sets) || 0), 0);
+}
+
+export function isExerciseDoneOn(workout, date = todayStr()) {
+  const target = Number(workout.targetSets) || 3;
+  return target > 0 && setsLoggedOn(workout, date) >= target;
+}
+
+export function isExerciseDoneToday(workout) {
+  return isExerciseDoneOn(workout, todayStr());
+}
+
+/** Distinct days on which one exercise met its set target, all-time. */
+export function exerciseCompletionDays(workout) {
+  const target = Number(workout.targetSets) || 3;
+  if (target <= 0) return 0;
+  const byDay = {};
+  for (const item of workout.history || []) {
+    byDay[item.date] = (byDay[item.date] || 0) + (Number(item.sets) || 0);
+  }
+  return Object.values(byDay).filter((sets) => sets >= target).length;
+}
+
+export function totalExerciseCompletions() {
+  return getState().workouts.reduce((sum, workout) => sum + exerciseCompletionDays(workout), 0);
+}
+
+/** Subtle momentum: +1 ledger point the first time today's target is crossed. */
+export async function awardTrainingCompletion(workout, addedSets) {
+  const target = Number(workout.targetSets) || 3;
+  if (target <= 0) return false;
+  const before = setsLoggedOn(workout, todayStr());
+  const after = before + (Number(addedSets) || 0);
+  if (!(before < target && after >= target)) return false;
+  const current = getState().discipline;
+  await setDiscipline({
+    points: Math.min(10000, current.points + 1),
+    ledger: [entry(1, `Training complete: ${workout.name}`, null), ...current.ledger].slice(0, 100)
+  });
+  return true;
+}
+
+/** Subtle momentum: +1 ledger point the first time a book is finished. */
+export async function awardBookCompletion(book) {
+  if (!book || book.momentumAwarded) return false;
+  const current = getState().discipline;
+  await setDiscipline({
+    points: Math.min(10000, current.points + 1),
+    ledger: [entry(1, `Book finished: ${book.title}`, null), ...current.ledger].slice(0, 100)
+  });
+  return true;
+}
+
 /** Daily training completion: a workout counts as done when target sets are logged. */
 export function trainingStatsFor(date = todayStr()) {
   const workouts = getState().workouts;
