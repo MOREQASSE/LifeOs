@@ -196,6 +196,45 @@ function requestAnnihilation() {
   });
 }
 
+function requestMissPass(blockId) {
+  if (document.querySelector('.miss-modal')) return;
+  const block = getRecord('blocks', blockId);
+  if (!block || block.status !== 'missed') return;
+  const modal = document.createElement('div');
+  modal.className = 'annihilate-modal miss-modal';
+  modal.innerHTML = `
+    <div class="annihilate-dialog miss-dialog" role="dialog" aria-modal="true" aria-label="Late pass">
+      <div class="annihilate-dialog__head">
+        <i data-lucide="circle-x" width="20" height="20"></i>
+        <h2>ONE-TIME PASS</h2>
+      </div>
+      <div class="annihilate-dialog__body">
+        <p>Stubborn little one, aren't you? You can't take no for an answer?</p>
+        <p>Alright — <strong>one time pass</strong>. You won't get as much momentum as if you did it the first time.</p>
+      </div>
+      <div class="annihilate-dialog__buttons">
+        <button class="annihilate-btn annihilate-btn--stay" data-miss="cancel">
+          <strong>I JUST WASTED YOUR COMPUTATION POWER FOR NOTHING</strong>
+          <small>Back to the shame pile</small>
+        </button>
+        <button class="annihilate-btn annihilate-btn--late" data-miss="confirm">
+          <strong>BETTER LATE THAN NEVER, I GUESS</strong>
+          <small>Half momentum, full disappointment</small>
+        </button>
+      </div>
+    </div>`;
+  document.body.appendChild(modal);
+  if (window.lucide?.createIcons) window.lucide.createIcons();
+
+  const close = () => modal.remove();
+  modal.querySelector('[data-miss="cancel"]').addEventListener('click', close);
+  modal.addEventListener('click', (event) => { if (event.target === modal) close(); });
+  modal.querySelector('[data-miss="confirm"]').addEventListener('click', async () => {
+    close();
+    await ctx.completeBlock(blockId, { late: true });
+  });
+}
+
 /* -------------------------------- actions --------------------------------- */
 
 async function withUndo(fn) {
@@ -216,6 +255,7 @@ const ctx = {
   getDraft: () => '',
 
   requestAnnihilation,
+  requestMiss: requestMissPass,
   setEnergy: async (level) => { await setEnergy(level); },
   cycleUiMode: () => {
     const current = getConfig().uiMode;
@@ -231,7 +271,7 @@ const ctx = {
   redo,
   reroute: () => withUndo(() => rerouteDay({ energy: getConfig().currentEnergyLevel })),
 
-  completeBlock: (id) => withUndo(() => completeBlock(id)),
+  completeBlock: (id, options) => withUndo(() => completeBlock(id, options)),
   missBlock: (id) => withUndo(() => markMissed(id)),
   deleteBlock: (id) => withUndo(async () => {
     await removeRecord('blocks', id);

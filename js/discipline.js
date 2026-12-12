@@ -100,15 +100,19 @@ export async function markMissed(blockId, reason = 'Missed block called out') {
 }
 
 /** Complete a block, burn debt and unlock leisure when the debt reaches zero. */
-export async function completeBlock(blockId) {
+export async function completeBlock(blockId, options = {}) {
   const block = getRecord('blocks', blockId);
-  if (!block || ['completed', 'missed', 'locked'].includes(block.status)) return null;
+  if (!block || ['completed', 'locked'].includes(block.status)) return null;
+  if (block.status === 'missed' && !options.late) return null;
 
   const current = getState().discipline;
-  const debtPoints = Math.max(0, current.debtPoints - (block.isRecoveryTask ? 15 : 10));
+  const late = Boolean(options.late);
+  const baseDebtCut = block.isRecoveryTask ? 15 : 10;
+  const debtCut = late ? Math.floor(baseDebtCut / 2) : baseDebtCut;
+  const debtPoints = Math.max(0, current.debtPoints - debtCut);
   const unlocked = current.leisureLocked && debtPoints === 0;
-  const reward = block.isRecoveryTask ? 5 : 2;
-  const streakPatch = maybeAdvanceStreak() || {};
+  const reward = late ? 0 : (block.isRecoveryTask ? 5 : 2);
+  const streakPatch = late ? null : (maybeAdvanceStreak() || {});
 
   await batch(async () => {
     await upsert('blocks', { ...block, status: 'completed', completedAt: new Date().toISOString() });
@@ -116,8 +120,8 @@ export async function completeBlock(blockId) {
       points: Math.min(100, current.points + reward),
       debtPoints,
       leisureLocked: unlocked ? false : current.leisureLocked,
-      streakDays: streakPatch.streakDays ?? current.streakDays,
-      ledger: [entry(reward, `Completed${block.isRecoveryTask ? ' recovery' : ''}: ${block.title}`, block.id), ...current.ledger].slice(0, 100)
+      streakDays: streakPatch?.streakDays ?? current.streakDays,
+      ledger: [entry(reward, `${late ? 'Late completion (half momentum)' : 'Completed'}${block.isRecoveryTask && !late ? ' recovery' : ''}: ${block.title}`, block.id), ...current.ledger].slice(0, 100)
     });
     if (unlocked) await unlockLeisureBlocks();
   });
@@ -127,10 +131,12 @@ export async function completeBlock(blockId) {
     playChord();
     confettiBurst({ particleCount: 120 });
     toastQuip('unlock', 'good', 'LEISURE UNLOCKED');
-  } else if (streakPatch.streakDays) {
+  } else if (streakPatch?.streakDays) {
     playChord();
     confettiBurst({ particleCount: 60 });
     toast(`${quip('streak')} (STREAK ${streakPatch.streakDays})`, 'good');
+  } else if (late) {
+    toastQuip('late', 'good', 'LATE PASS // HALF MOMENTUM');
   } else {
     toastQuip(block.isRecoveryTask ? 'recovery' : 'complete', 'good');
   }

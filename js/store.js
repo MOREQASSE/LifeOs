@@ -350,7 +350,11 @@ async function rolloverToday() {
     id: uid('blk'),
     date: today,
     status: state.discipline.leisureLocked && block.domain === 'leisure' ? 'locked' : 'pending',
-    order: index + 1
+    order: index + 1,
+    dueAt: null,
+    missLevel: 0,
+    lastEscalatedAt: null,
+    completedAt: null
   }));
   await batch(async () => {
     state.blocks.push(...copies);

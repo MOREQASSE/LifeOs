@@ -87,6 +87,28 @@ function recurrenceSelect(current = 'once', draftKey = '') {
   </select>`;
 }
 
+function weightField({ weight = 0, bodyweight = false, weightName = 'currentWeightKg', weightDraft = '', bodyDraft = '', showLabel = true }) {
+  return `<div class="m-field weight-field ${bodyweight ? 'is-bodyweight' : ''}">
+    <label>Weight (Kg)</label>
+    <input class="m-input kg-input" name="${weightName}" type="number" step="0.5" value="${bodyweight ? '' : weight}" data-draft="${weightDraft}">
+    <span class="bw-value" aria-hidden="true">Bodyweight</span>
+    <label class="bw-check">
+      <input type="checkbox" name="isBodyweight" data-change="bodyweight-toggle" data-draft="${bodyDraft}" ${bodyweight ? 'checked' : ''}>
+      <span class="bw-check__box">${ic('check', 11)}</span>
+      <span>Use my own Bodyweight</span>
+    </label>
+  </div>`;
+}
+
+function syncWeightFields(rootElement) {
+  rootElement.querySelectorAll('.weight-field').forEach((field) => {
+    field.classList.toggle('is-bodyweight', Boolean(field.querySelector('input[type="checkbox"]')?.checked));
+  });
+  if (rootElement.classList?.contains('exercise-m')) {
+    rootElement.classList.toggle('is-bodyweight', Boolean(rootElement.querySelector('input[name="isBodyweight"]')?.checked));
+  }
+}
+
 function categorySelect(state, draftKey, level = 1, selected = '', exclude = []) {
   const categories = getWorkoutCategories().filter((category) => !exclude.includes(category));
   const name = level === 1 ? 'category' : `additionalCategory${level - 1}`;
@@ -169,6 +191,12 @@ async function runBookSearch(value) {
 function onInput(event) {
   const node = event.target;
   if (node.dataset?.catNew) { syncCategoryFields(node.closest('form')); return; }
+  if (node.dataset?.change === 'bodyweight-toggle') { syncWeightFields(node.closest('form')); return; }
+  if (['targetSets', 'sets'].includes(node.name)) {
+    const warning = node.closest('form')?.querySelector('.sets-warning');
+    if (warning) warning.hidden = (Number(node.value) || 0) <= 3;
+    return;
+  }
   if (node.dataset?.role !== 'book-search') return;
   clearTimeout(bookSearchTimer);
   const value = node.value;
@@ -350,7 +378,7 @@ function todayPanel(state, config) {
       <div class="hero-actions">
         <button class="giant-btn giant-btn--go" data-action="block-complete" data-id="${esc(mission.id)}">${ic('check', 16)} COMPLETE</button>
         <button class="giant-btn giant-btn--reroute" data-action="reroute" title="Re-rank pending work by deadline, weight and energy; defer Low-energy overflow to tomorrow.">${ic('route', 15)} REROUTE</button>
-        <button class="giant-btn giant-btn--wide" data-action="block-miss" data-id="${esc(mission.id)}">${ic('x', 14)} MISS THIS BLOCK</button>
+        <button class="giant-btn giant-btn--wide" data-action="block-missed-direct" data-id="${esc(mission.id)}">${ic('x', 14)} MISS THIS BLOCK</button>
       </div>
       <div class="hero-hint">${ic('info', 10)} REROUTE re-ranks pending work and pushes Low-energy overflow to tomorrow.</div>
       <button class="hero-nuke" data-action="annihilate">${ic('skull', 12)} DELETE ALL</button>
@@ -404,9 +432,11 @@ function todayPanel(state, config) {
             </div>
           </div>
           <div class="m-block__actions">
-            ${block.status === 'pending'
+            ${block.status === 'missed'
+              ? `<button class="chip chip--crimson miss-pass-btn" data-action="block-miss" data-id="${esc(block.id)}">${ic('circle-x', 10)} MISSED // LATE PASS?</button>`
+              : block.status === 'pending'
               ? `<button class="tap-btn" data-action="block-complete" data-id="${esc(block.id)}">${ic('check', 14)} DONE</button>
-                 <button class="tap-btn tap-btn--miss" data-action="block-miss" data-id="${esc(block.id)}">${ic('x', 13)} MISS</button>`
+                 <button class="tap-btn tap-btn--miss" data-action="block-missed-direct" data-id="${esc(block.id)}">${ic('x', 13)} MISS</button>`
               : chip(block.status.toUpperCase(), block.status === 'completed' ? 'chip--volt' : 'chip--muted')}
             <button class="tap-btn tap-btn--mini" data-action="block-edit" data-id="${esc(block.id)}">${ic('pencil', 12)}</button>
             <button class="tap-btn tap-btn--mini" data-action="block-delete" data-id="${esc(block.id)}">${ic('trash-2', 12)}</button>
@@ -526,7 +556,8 @@ function gymPanel(state) {
                   <div class="m-field"><label>Sets</label><input class="m-input" name="targetSets" type="number" value="${w.targetSets}"></div>
                   <div class="m-field"><label>Reps</label><input class="m-input" name="targetReps" value="${esc(w.targetReps)}"></div>
                 </div>
-                <div class="m-field"><label>Weight kg</label><input class="m-input" name="currentWeightKg" type="number" step="0.5" value="${w.currentWeightKg}"></div>
+                <div class="sets-warning" hidden>4+ sets in one session hurts recovery and consistency — split across days.</div>
+                ${weightField({ weight: w.currentWeightKg, bodyweight: w.isBodyweight, weightDraft: `mWoEditWeight_${w.id}`, bodyDraft: `mWoEditBody_${w.id}` })}
                 <div class="row"><button class="tap-btn" type="submit">${ic('save', 12)} SAVE</button><button type="button" class="tap-btn tap-btn--mini" data-action="workout-edit-cancel">CANCEL</button></div>
               </form>
             </article>`;
@@ -534,16 +565,21 @@ function gymPanel(state) {
           const values = steppers[w.id] || { sets: 3, reps: 8, weightKg: 0 };
           const todaySets = (w.history || []).filter((item) => item.date === todayStr()).length;
           const categoriesOf = [w.category, ...(w.additionalCategories || [])].filter(Boolean).map((c) => String(c).toUpperCase()).join(' + ');
-          return `<article class="exercise-m ${todaySets ? 'is-logged' : ''}">
+          return `<article class="exercise-m ${todaySets ? 'is-logged' : ''} ${w.isBodyweight ? 'is-bodyweight' : ''}">
             <div class="exercise-m__head">
-              <div><div class="exercise-m__name">${ic('dumbbell', 13)} ${esc(w.name)}</div><div class="exercise-m__cat">${esc(categoriesOf)} // ${todaySets} SETS TODAY // LAST ${esc(w.lastPerformed || 'NEVER')}</div></div>
+              <div><div class="exercise-m__name">${ic('dumbbell', 13)} ${esc(w.name)}</div><div class="exercise-m__cat">${esc(categoriesOf)} // ${todaySets} SETS TODAY // ${w.isBodyweight ? 'Body' : `${w.currentWeightKg}KG`} // LAST ${esc(w.lastPerformed || 'NEVER')}</div></div>
               <div class="row">
                 <button class="tap-btn tap-btn--mini" data-action="workout-edit" data-id="${esc(w.id)}">${ic('pencil', 12)}</button>
                 <button class="tap-btn tap-btn--mini" data-action="workout-delete" data-id="${esc(w.id)}">${ic('trash-2', 12)}</button>
               </div>
             </div>
+            <div class="weight-readonly">
+              <span>Weight (Kg)</span>
+              <strong>${w.isBodyweight ? 'Body' : `${values.weightKg ?? w.currentWeightKg} KG`}</strong>
+              <input type="hidden" name="isBodyweight" value="${w.isBodyweight ? '1' : ''}">
+            </div>
             <div class="stepper-row">
-              ${[['sets', 'SETS'], ['reps', 'REPS'], ['weightKg', 'KG']].map(([field, label]) => `
+              ${[['sets', 'SETS'], ['reps', 'REPS']].map(([field, label]) => `
                 <div class="stepper">
                   <div class="stepper-label">${label}</div>
                   <div class="stepper-val" data-step-id="${esc(w.id)}" data-step-field="${field}">${values[field]}</div>
@@ -561,7 +597,12 @@ function gymPanel(state) {
         <div class="m-section-title">Add exercise</div>
         <div class="m-field"><label>Name</label><input class="m-input" name="name" data-draft="mWoName" placeholder="e.g. Lat pulldown" required></div>
         ${categoryFields(state, 'mWo')}
-        <div class="m-field"><label>Sets × Reps</label><input class="m-input" name="targetReps" value="8-10"></div>
+        <div class="m-form-row">
+          <div class="m-field"><label>Sets</label><input class="m-input" name="targetSets" type="number" value="3"></div>
+          <div class="m-field"><label>Reps</label><input class="m-input" name="targetReps" value="8-10"></div>
+        </div>
+        <div class="sets-warning" hidden>4+ sets in one session hurts recovery and consistency — split across days.</div>
+        ${weightField({ weightDraft: 'mWoWeight', bodyDraft: 'mWoBodyweight' })}
         <button class="tap-btn m-submit" type="submit">+ ADD EXERCISE</button>
       </form>` : `
       <form class="m-card m-form" data-form="book-form">
@@ -673,6 +714,7 @@ function aiSheet(state, config) {
         <div class="manual-form__head">${ic('dumbbell', 13)} QUICK LIFT</div>
         <input class="m-input" name="name" data-draft="mQuickLift" placeholder="Exercise name" required>
         ${categoryFields(state, 'mQuickLift')}
+        ${weightField({ weightDraft: 'mQuickLiftWeight', bodyDraft: 'mQuickLiftBody' })}
         <button class="tap-btn" type="submit">${ic('plus', 13)} ADD EXERCISE</button>
       </form>
       <form class="manual-form" data-form="m-quick-book">
@@ -748,6 +790,11 @@ function buildShell(state, config) {
 function afterRender() {
   root.querySelectorAll('form').forEach((form) => {
     if (form.querySelector('[data-cat-level]')) syncCategoryFields(form);
+    syncWeightFields(form);
+    form.querySelectorAll('input[name="targetSets"], input[name="sets"]').forEach((input) => {
+      const warning = form.querySelector('.sets-warning');
+      if (warning) warning.hidden = (Number(input.value) || 0) <= 3;
+    });
   });
   if (window.lucide?.createIcons) window.lucide.createIcons({ attrs: { 'stroke-width': 2.5 } });
 }
@@ -807,7 +854,8 @@ function onClick(event) {
     case 'export': ctx.exportBackup(); break;
     case 'import': ctx.importBackup(); break;
     case 'block-complete': ctx.completeBlock(id); break;
-    case 'block-miss': ctx.missBlock(id); break;
+    case 'block-miss': ctx.requestMiss(id); break;
+    case 'block-missed-direct': ctx.missBlock(id); break;
     case 'block-edit': editingBlock = id; ctx.refresh(); break;
     case 'block-edit-cancel': editingBlock = null; ctx.refresh(); break;
     case 'block-delete': ctx.deleteBlock(id); break;
@@ -855,7 +903,8 @@ function onClick(event) {
       ctx.updateWorkout(form.dataset.id, {
         name: get('name'), category: categories[0] || 'custom', additionalCategories: categories.slice(1),
         targetSets: Number(get('targetSets')) || 3, targetReps: get('targetReps') || '8-10',
-        currentWeightKg: Number(get('currentWeightKg')) || 0
+        currentWeightKg: Number(get('currentWeightKg')) || 0,
+        isBodyweight: data.has('isBodyweight')
       });
       editingWorkout = null;
       break;
@@ -870,7 +919,14 @@ function onClick(event) {
       });
       editingBook = null;
       break;
-    case 'log-set': ctx.logSet(id, { ...(steppers[id] || { sets: 3, reps: 8, weightKg: 0 }) }); break;
+    case 'log-set': {
+      const card = button.closest('.exercise-m');
+      ctx.logSet(id, {
+        ...(steppers[id] || { sets: 3, reps: 8, weightKg: 0 }),
+        isBodyweight: card?.querySelector('input[name="isBodyweight"]')?.value === '1'
+      });
+      break;
+    }
     case 'ai-quick': ctx.sendAI(prompt); break;
     case 'clear-chat': ctx.clearChat(); break;
     case 'refresh-models': refreshModelOptions('openrouter', 'mModel'); break;
@@ -942,7 +998,8 @@ function onSubmit(event) {
       const categories = resolvedCategories(data);
       ctx.addWorkout({
         name: get('name'), category: categories[0] || 'custom', additionalCategories: categories.slice(1),
-        targetSets: 3, targetReps: get('targetReps') || '8-10', currentWeightKg: 0
+        targetSets: Number(get('targetSets')) || 3, targetReps: get('targetReps') || '8-10',
+        currentWeightKg: 0, isBodyweight: data.has('isBodyweight')
       });
       drafts.mWoName = '';
       break;
@@ -971,7 +1028,8 @@ function onSubmit(event) {
       const categories = resolvedCategories(data);
       ctx.addWorkout({
         name: get('name'), category: categories[0] || 'custom', additionalCategories: categories.slice(1),
-        targetSets: 3, targetReps: '8-10', currentWeightKg: 0
+        targetSets: 3, targetReps: '8-10', currentWeightKg: 0,
+        isBodyweight: data.has('isBodyweight')
       });
       drafts.mQuickLift = '';
       break;

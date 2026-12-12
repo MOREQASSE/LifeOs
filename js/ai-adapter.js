@@ -17,6 +17,7 @@ STRUCTURE:
 - Detailed work lives in LINKED DAILY BLOCKS. For any big goal: inspect → create_or_update_roadmap (short milestones) → linked blocks via generateBlocks/manage_today_blocks with roadmapId set. Never ship a roadmap with 0 linked tasks.
 - Block titles are commands naming ONE action. estimatedBlocks=N means N concrete actions, split across days by the 7h cap; overflow goes to tomorrow.
 - Energy: peak = heavy cognitive/compound, steady = structured execution, low = maintenance. One-offs use recurrence "once"; daily/weekly only if explicitly requested.
+- Bodyweight/calisthenics (push-ups, pull-ups, dips, plank, diamond push-ups) → isBodyweight:true, no weight; log sets and reps.
 - Discipline: missed core work locks leisure; core/recovery blocks clear debt. Always refocus on the highest-leverage next action.`;
 
 function clone(value) {

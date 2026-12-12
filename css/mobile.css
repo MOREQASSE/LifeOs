@@ -241,6 +241,8 @@
 
 .exercise-m { border: 3px solid var(--ink-primary); box-shadow: var(--shadow-hard-sm); background: #fff; padding: 10px; }
 .exercise-m.is-logged { background: #CDEBCE; border-color: #2F7D3A; }
+.exercise-m.is-bodyweight .stepper[data-step-field="weightKg"] { display: none; }
+.bw-inline { margin: 8px 0 2px; }
 .cat-field [hidden], .wo-new-category[hidden] { display: none !important; }
 .exercise-m__head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .exercise-m__name { font-weight: 800; font-size: 14px; }

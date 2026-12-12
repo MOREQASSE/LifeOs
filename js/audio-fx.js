@@ -329,6 +329,11 @@ const QUIPS = {
     'Saved. Nobody asked, but sure.',
     'Changed. Future you is already rolling their eyes.'
   ],
+  late: [
+    'Late pass granted. Momentum collected at discount, like everything else about this.',
+    'You did it. Eventually. The streak noticed and looked away.',
+    'Better late than never. Your ledger disagrees but signs the receipt.'
+  ],
   training: [
     'Training skipped. The weights are now emotionally unavailable.',
     'You missed the gym. The dumbbells are taking it personally.',

@@ -433,15 +433,17 @@ async function manageWorkout(args = {}) {
   if (action === 'log_set') {
     const sets = Number(data.sets) || 1;
     const reps = Number(data.reps) || 0;
-    const weight = Number(data.weightKg ?? data.currentWeightKg ?? target.currentWeightKg) || 0;
+    const bodyweight = Boolean(data.isBodyweight || target.isBodyweight);
+    const weight = bodyweight ? null : (Number(data.weightKg ?? data.currentWeightKg ?? target.currentWeightKg) || 0);
     const record = {
       ...target,
-      currentWeightKg: weight || target.currentWeightKg,
+      isBodyweight: bodyweight,
+      currentWeightKg: bodyweight ? target.currentWeightKg : (weight || target.currentWeightKg),
       lastPerformed: todayStr(),
-      history: [...(target.history || []), { date: todayStr(), sets, reps, weightKg: weight }]
+      history: [...(target.history || []), { date: todayStr(), sets, reps, weightKg: weight, bodyweight }]
     };
     await upsert('workouts', record);
-    return { ...summary('Set logged', record), sets, reps, weightKg: weight };
+    return { ...summary('Set logged', record), sets, reps, weightKg: weight, bodyweight };
   }
   throw new Error(`Unknown workout action: ${action}`);
 }

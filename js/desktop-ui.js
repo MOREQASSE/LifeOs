@@ -73,30 +73,88 @@ const BODY_PARTS = ['shoulders', 'chest', 'biceps', 'triceps', 'abs', 'back', 'l
 
 function bodyPartStats(state) {
   const since = Date.now() - 7 * 86400000;
-  const totals = {};
+  const buckets = {};
+
   for (const workout of state.workouts) {
     const categories = [...new Set([
       workout.category,
       ...(workout.additionalCategories || [])
     ])].map((category) => String(category || '').toLowerCase()).filter(Boolean);
-    const history = workout.history || [];
-    const recentSets = history
-      .filter((entry) => new Date(entry.date).getTime() >= since)
-      .reduce((sum, entry) => sum + (Number(entry.sets) || 0), 0);
-    for (const category of categories) {
-      if (!totals[category]) totals[category] = { sets: 0, last: null };
-      totals[category].sets += recentSets;
-      if (workout.lastPerformed && (!totals[category].last || workout.lastPerformed > totals[category].last)) {
-        totals[category].last = workout.lastPerformed;
+    for (const entry of (workout.history || [])) {
+      if (new Date(entry.date).getTime() < since) continue;
+      const sets = Math.max(0, Number(entry.sets) || 0);
+      const reps = Math.max(0, Number(entry.reps) || 0);
+      const bodyweight = entry.bodyweight ?? Boolean(workout.isBodyweight);
+      const weight = Number(entry.weightKg) || 0;
+      for (const category of categories) {
+        if (!buckets[category]) {
+          buckets[category] = {
+            sets: 0, reps: 0, last: null, sessions: new Set(),
+            weights: [], repsList: [], entries: [], bodyweight: false
+          };
+        }
+        const bucket = buckets[category];
+        bucket.sets += sets;
+        bucket.reps += reps;
+        bucket.sessions.add(entry.date);
+        bucket.repsList.push(reps);
+        if (bodyweight) bucket.bodyweight = true;
+        else if (weight > 0) bucket.weights.push(weight);
+        bucket.entries.push({ sets, reps, weight, bodyweight });
+        if (workout.lastPerformed && (!bucket.last || workout.lastPerformed > bucket.last)) {
+          bucket.last = workout.lastPerformed;
+        }
       }
     }
   }
+
+  const scores = {};
+  for (const [category, bucket] of Object.entries(buckets)) {
+    const maxWeight = Math.max(1, ...bucket.weights);
+    const maxReps = Math.max(1, ...bucket.repsList);
+    let score = 0;
+    for (const entry of bucket.entries) {
+      // Bodyweight is the optimal load; external weight scales relative to this
+      // user's own recent max, so harder training grades itself without constants.
+      const weightFactor = entry.bodyweight
+        ? 1.3
+        : 0.6 + 0.4 * Math.min(1, entry.weight / maxWeight);
+      const repFactor = 0.6 + 0.4 * Math.min(1, entry.reps / maxReps);
+      // Diminishing returns beyond 3 sets discourage junk volume and protect recovery.
+      const setFactor = entry.sets <= 3
+        ? entry.sets
+        : entry.sets <= 5 ? 3 + (entry.sets - 3) * 0.5 : 4 + (entry.sets - 5) * 0.25;
+      score += setFactor * repFactor * weightFactor;
+    }
+    scores[category] = {
+      ...bucket,
+      score,
+      sessions: bucket.sessions.size,
+      maxWeight: bucket.weights.length ? maxWeight : 0,
+      maxReps: bucket.repsList.length ? maxReps : 0
+    };
+  }
+
+  const activeScores = Object.values(scores).filter((item) => item.score > 0)
+    .map((item) => item.score).sort((a, b) => a - b);
+  const benchmark = activeScores.length ? activeScores[Math.floor(activeScores.length / 2)] : 0;
+
   const result = {};
   for (const part of BODY_PARTS) {
-    const data = totals[part] || { sets: 0, last: null };
-    const sets = data.sets;
-    const level = sets <= 0 ? 0 : sets < 5 ? 1 : sets < 10 ? 2 : sets < 20 ? 3 : 4;
-    result[part] = { sets, last: data.last, level, ...BODY_LEVELS[level] };
+    const data = scores[part] || {
+      sets: 0, reps: 0, last: null, sessions: 0, score: 0,
+      bodyweight: false, maxWeight: 0, maxReps: 0
+    };
+    const level = data.score <= 0 ? 0 : Math.min(4, Math.max(1, Math.round((
+      0.65 * Math.min(1, data.score / Math.max(benchmark, data.score)) +
+      0.35 * Math.min(1, data.sessions / 4)
+    ) * 4)));
+    result[part] = {
+      sets: data.sets, reps: data.reps, sessions: data.sessions,
+      score: Math.round(data.score), last: data.last, level,
+      bodyweight: data.bodyweight, maxWeight: data.maxWeight, maxReps: data.maxReps,
+      ...BODY_LEVELS[level]
+    };
   }
   return result;
 }
@@ -153,7 +211,7 @@ function recurrenceSelect(current = 'once', draftKey = '') {
 function bodyGroup(part, inner, stats) {
   const stat = stats[part];
   return `<g class="body-part-group" data-action="category-filter" data-value="${part}" style="--part-color:${stat.color}">
-    <title>${part.toUpperCase()} // ${stat.label} // ${stat.sets} SETS / 7D // LAST ${stat.last || 'NEVER'}</title>
+    <title>${part.toUpperCase()} // ${stat.label} // ${stat.sets} SETS // ${stat.reps} REPS // VOL ${stat.score} // ${stat.sessions} SESSIONS${stat.bodyweight ? ' // BODYWEIGHT' : ''}${stat.maxWeight ? ` // MAX ${stat.maxWeight}KG` : ''}${stat.maxReps ? ` // MAX ${stat.maxReps} REPS` : ''} // LAST ${stat.last || 'NEVER'}</title>
     ${inner}
   </g>`;
 }
@@ -482,6 +540,12 @@ function onPointerUp() {
 function onInput(event) {
   const node = event.target;
   if (node.dataset?.catNew) { syncCategoryFields(node.closest('form')); return; }
+  if (node.dataset?.change === 'bodyweight-toggle') { syncWeightFields(node.closest('form')); return; }
+  if (['targetSets', 'sets'].includes(node.name)) {
+    const warning = node.closest('form')?.querySelector('.sets-warning');
+    if (warning) warning.hidden = (Number(node.value) || 0) <= 3;
+    return;
+  }
   if (node.dataset?.role !== 'book-search') return;
   clearTimeout(bookSearchTimer);
   const value = node.value;
@@ -729,9 +793,11 @@ function blockCard(block, energy) {
           ${ENERGIES.map((value) => `<button class="energy-pip ${value === block.energyWindow ? 'is-on' : ''}" data-action="block-energy" data-id="${esc(block.id)}" data-value="${value}" title="Move to ${value}">${ic(ENERGY_ICONS[value], 10)}<span>${value[0].toUpperCase()}</span></button>`).join('')}
         </div>
         <div class="block-actions">
-          ${actionable
+          ${block.status === 'missed'
+            ? `<button class="chip chip--crimson miss-pass-btn" data-action="block-miss" data-id="${esc(block.id)}" title="Request a late pass">${ic('circle-x', 10)} MISSED // LATE PASS?</button>`
+            : actionable
             ? `<button class="icon-btn icon-btn--go" data-action="block-complete" data-id="${esc(block.id)}" title="Complete block">${ic('check', 14)}</button>
-               <button class="icon-btn icon-btn--bad" data-action="block-miss" data-id="${esc(block.id)}" title="Mark missed">${ic('x', 14)}</button>`
+               <button class="icon-btn icon-btn--bad" data-action="block-missed-direct" data-id="${esc(block.id)}" title="Mark missed">${ic('x', 14)}</button>`
             : `<span class="chip ${status.cls}">${ic(status.icon, 10)} ${status.label}</span>`}
           <button class="icon-btn" data-action="block-edit" data-id="${esc(block.id)}" title="Edit block">${ic('pencil', 12)}</button>
           <button class="icon-btn" data-action="block-delete" data-id="${esc(block.id)}" title="Delete block">${ic('trash-2', 13)}</button>
@@ -763,7 +829,7 @@ function center(state, config) {
     <div class="mission__actions">
       <button class="btn btn--primary" data-action="block-complete" data-id="${esc(mission.id)}">${ic('check', 14)} COMPLETE</button>
       <button class="btn" data-action="mission-next" data-id="${esc(mission.id)}">${ic('skip-forward', 13)} DEFER</button>
-      <button class="btn btn--danger" data-action="block-miss" data-id="${esc(mission.id)}">${ic('x', 13)} MISS</button>
+      <button class="btn btn--danger" data-action="block-missed-direct" data-id="${esc(mission.id)}">${ic('x', 13)} MISS</button>
     </div>` : `<div class="mission__empty">${ic('circle-check', 16)} No pending core missions. The board is clean — or you dodged the work. Check the timeline.</div>`;
 
   return `
@@ -893,6 +959,25 @@ function renderRoadmaps(state) {
     </div>`;
 }
 
+function weightField({ weight = 0, bodyweight = false, weightName = 'currentWeightKg', weightDraft = '', bodyDraft = '', showLabel = true }) {
+  return `<div class="field weight-field ${bodyweight ? 'is-bodyweight' : ''}">
+    <label>Weight (Kg)</label>
+    <input class="kg-input" name="${weightName}" type="number" step="0.5" value="${bodyweight ? '' : weight}" data-draft="${weightDraft}">
+    <span class="bw-value" aria-hidden="true">Bodyweight</span>
+    <label class="bw-check">
+      <input type="checkbox" name="isBodyweight" data-change="bodyweight-toggle" data-draft="${bodyDraft}" ${bodyweight ? 'checked' : ''}>
+      <span class="bw-check__box">${ic('check', 11)}</span>
+      <span>Use my own Bodyweight</span>
+    </label>
+  </div>`;
+}
+
+function syncWeightFields(rootElement) {
+  rootElement.querySelectorAll('.weight-field').forEach((field) => {
+    field.classList.toggle('is-bodyweight', Boolean(field.querySelector('input[type="checkbox"]')?.checked));
+  });
+}
+
 function categorySelect(state, draftKey, level = 1, selected = '', exclude = []) {
   const categories = getWorkoutCategories().filter((category) => !exclude.includes(category));
   const name = level === 1 ? 'category' : `additionalCategory${level - 1}`;
@@ -971,15 +1056,16 @@ function renderWorkoutGrid(state) {
         ${categoryFields(state, `woEdit_${w.id}`, [w.category, ...(w.additionalCategories || [])])}
         <div class="form-row">
           <div class="field"><label>Sets</label><input name="targetSets" type="number" value="${w.targetSets}"></div>
+          <div class="sets-warning" hidden>4+ sets in one session hurts recovery and consistency — split across days.</div>
           <div class="field"><label>Reps</label><input name="targetReps" value="${esc(w.targetReps)}"></div>
-          <div class="field"><label>Kg</label><input name="currentWeightKg" type="number" step="0.5" value="${w.currentWeightKg}"></div>
+          ${weightField({ weight: w.currentWeightKg, bodyweight: w.isBodyweight, weightDraft: `woEditWeight_${w.id}`, bodyDraft: `woEditBody_${w.id}` })}
         </div>
         <div class="row"><button class="btn btn--sm btn--primary" type="submit">${ic('save', 11)} SAVE</button><button type="button" class="btn btn--sm" data-action="workout-edit-cancel">CANCEL</button></div>
       </form>
     </article>` : `
     <article class="workout-card ${todaySets ? 'is-logged' : ''}">
       <div class="exercise-head">
-        <div><div class="exercise-name">${ic('dumbbell', 13)} ${esc(w.name)}</div><div class="exercise-meta">${categoriesOf(w).map((c) => esc(String(c).toUpperCase())).join(' + ')} // ${w.targetSets} SETS × ${esc(w.targetReps)} REPS // ${w.currentWeightKg} KG</div></div>
+        <div><div class="exercise-name">${ic('dumbbell', 13)} ${esc(w.name)}</div><div class="exercise-meta">${categoriesOf(w).map((c) => esc(String(c).toUpperCase())).join(' + ')} // ${w.targetSets} SETS × ${esc(w.targetReps)} REPS // ${w.isBodyweight ? 'Body' : `${w.currentWeightKg} KG`}</div></div>
         <div class="row">
           ${todaySets ? `<span class="chip chip--muted">${ic('check', 9)} ${todaySets} TODAY</span>` : ''}
           <button class="btn btn--sm btn--icon" data-action="workout-edit" data-id="${esc(w.id)}" title="Edit">${ic('pencil', 12)}</button>
@@ -989,7 +1075,11 @@ function renderWorkoutGrid(state) {
       <form class="log-row" data-form="log-set" data-id="${esc(w.id)}">
         <div class="field"><label>Sets</label><input name="sets" type="number" value="${w.targetSets}"></div>
         <div class="field"><label>Reps</label><input name="reps" type="number" value="${parseInt(w.targetReps, 10) || 8}"></div>
-        <div class="field"><label>Kg</label><input name="weightKg" type="number" step="0.5" value="${w.currentWeightKg}"></div>
+        <div class="field weight-field is-readonly">
+          <label>Weight (Kg)</label>
+          <span class="bw-readonly">${w.isBodyweight ? 'Body' : `${w.currentWeightKg} KG`}</span>
+          <input type="hidden" name="isBodyweight" value="${w.isBodyweight ? '1' : ''}">
+        </div>
         <button class="btn btn--sm btn--primary" type="submit">${ic('plus', 11)} LOG SET</button>
       </form>
       <div class="history-line">${ic('calendar-days', 10)} LAST: ${w.lastPerformed || 'NEVER'} // ${todaySets} TODAY // ${(w.history || []).length} TOTAL</div>
@@ -1004,8 +1094,9 @@ function renderTraining(state) {
       <div class="field"><label>Exercise</label><input name="name" data-draft="woName" placeholder="e.g. Incline dumbbell press" required></div>
       ${categoryFields(state, 'wo')}
       <div class="field"><label>Sets</label><input name="targetSets" type="number" value="3"></div>
+      <div class="sets-warning" hidden>4+ sets in one session hurts recovery and consistency — split across days.</div>
       <div class="field"><label>Reps</label><input name="targetReps" value="8-10"></div>
-      <div class="field"><label>Weight kg</label><input name="currentWeightKg" type="number" step="0.5" value="0"></div>
+      ${weightField({ weightDraft: 'woWeight', bodyDraft: 'woBodyweight' })}
       <button class="btn btn--dark" type="submit">${ic('plus', 12)} ADD EXERCISE</button>
     </form>
     <div class="workout-grid">${renderWorkoutGrid(state)}</div>`;
@@ -1103,6 +1194,7 @@ function dock(state, config) {
         <div class="dock-form__head">${ic('dumbbell', 13)} QUICK LIFT</div>
         <input name="name" data-draft="dockLift" placeholder="Exercise name" required>
         ${categoryFields(state, 'dockLift')}
+        ${weightField({ weightDraft: 'dockLiftWeight', bodyDraft: 'dockLiftBody' })}
         <button class="btn btn--primary btn--block" type="submit">${ic('plus', 12)} ADD EXERCISE</button>
       </form>
       <form class="dock-form" data-form="dock-book">
@@ -1261,6 +1353,11 @@ export function unmount() {
 function afterRender(state) {
   root.querySelectorAll('form').forEach((form) => {
     if (form.querySelector('[data-cat-level]')) syncCategoryFields(form);
+    syncWeightFields(form);
+    form.querySelectorAll('input[name="targetSets"], input[name="sets"]').forEach((input) => {
+      const warning = form.querySelector('.sets-warning');
+      if (warning) warning.hidden = (Number(input.value) || 0) <= 3;
+    });
   });
   drawCharts(state);
   const log = document.getElementById('desktop-chat-log');
@@ -1345,7 +1442,8 @@ function onClick(event) {
       break;
     }
     case 'block-complete': ctx.completeBlock(id); break;
-    case 'block-miss': ctx.missBlock(id); break;
+    case 'block-miss': ctx.requestMiss(id); break;
+    case 'block-missed-direct': ctx.missBlock(id); break;
     case 'block-edit': editingBlock = id; ctx.refresh(); break;
     case 'block-edit-cancel': editingBlock = null; ctx.refresh(); break;
     case 'block-delete': ctx.deleteBlock(id); break;
@@ -1389,6 +1487,7 @@ function onChange(event) {
   if (node.dataset.change === 'book-status') ctx.updateBook(node.dataset.id, { status: node.value });
   if (node.dataset.change === 'block-link') ctx.linkBlock(node.dataset.id, node.value || null);
   if (node.dataset.change === 'wo-category') syncCategoryFields(node.closest('form'));
+  if (node.dataset.change === 'bodyweight-toggle') syncWeightFields(node.closest('form'));
   if (node.dataset.change === 'ai-provider') {
     saveConfig({ provider: node.value });
     if (node.value === 'openrouter') refreshModelOptions('openrouter', 'aiModel');
@@ -1447,7 +1546,8 @@ function onSubmit(event) {
       ctx.addWorkout({
         name: get('name'), category: categories[0] || 'custom', additionalCategories: categories.slice(1),
         targetSets: Number(get('targetSets')) || 3, targetReps: get('targetReps') || '8-10',
-        currentWeightKg: Number(get('currentWeightKg')) || 0
+        currentWeightKg: Number(get('currentWeightKg')) || 0,
+        isBodyweight: data.has('isBodyweight')
       });
       drafts.woName = '';
       break;
@@ -1469,7 +1569,8 @@ function onSubmit(event) {
       ctx.updateWorkout(form.dataset.id, {
         name: get('name'), category: categories[0] || 'custom', additionalCategories: categories.slice(1),
         targetSets: Number(get('targetSets')) || 3, targetReps: get('targetReps') || '8-10',
-        currentWeightKg: Number(get('currentWeightKg')) || 0
+        currentWeightKg: Number(get('currentWeightKg')) || 0,
+        isBodyweight: data.has('isBodyweight')
       });
       editingWorkout = null;
       break;
@@ -1488,7 +1589,8 @@ function onSubmit(event) {
     case 'log-set':
       ctx.logSet(form.dataset.id, {
         sets: Number(get('sets')) || 1, reps: Number(get('reps')) || 0,
-        weightKg: Number(get('weightKg')) || 0
+        weightKg: Number(get('weightKg')) || 0,
+        isBodyweight: get('isBodyweight') === '1'
       });
       break;
     case 'book-form':
@@ -1511,7 +1613,7 @@ function onSubmit(event) {
       break;
     case 'dock-lift': {
       const categories = resolvedCategories(data);
-      ctx.addWorkout({ name: get('name'), category: categories[0] || 'custom', additionalCategories: categories.slice(1), targetSets: 3, targetReps: '8-10', currentWeightKg: 0 });
+      ctx.addWorkout({ name: get('name'), category: categories[0] || 'custom', additionalCategories: categories.slice(1), targetSets: 3, targetReps: '8-10', currentWeightKg: 0, isBodyweight: data.has('isBodyweight') });
       drafts.dockLift = '';
       break;
     }
