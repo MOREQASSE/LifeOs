@@ -295,6 +295,14 @@ export async function auditMisses() {
     .map((block) => ({ ...block, dueAt: predictDueAt(block) }));
   if (inferred.length) await upsertMany('blocks', inferred);
 
+  // Dynamic deadline: a missed one-time task postponed into the future is no longer missed.
+  const resurrected = getState().blocks
+    .filter((block) => block.status === 'missed' &&
+      (block.recurrence || 'once') === 'once' &&
+      block.dueAt && new Date(block.dueAt).getTime() > now)
+    .map((block) => ({ ...block, status: 'pending', missLevel: 0, lastEscalatedAt: null }));
+  if (resurrected.length) await upsertMany('blocks', resurrected);
+
   for (const block of getState().blocks) {
     if (!['pending', 'active'].includes(block.status)) continue;
     const due = new Date(block.dueAt || predictDueAt(block)).getTime() + grace;

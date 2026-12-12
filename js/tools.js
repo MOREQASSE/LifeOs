@@ -372,7 +372,17 @@ async function manageTodayBlocks(args = {}) {
       for (const payload of payloads) {
         const target = (payload.id && getRecord('blocks', payload.id)) ||
           getState().blocks.find((b) => b.title.toLowerCase() === String(payload.title || '').toLowerCase());
-        if (target) { updated.push({ ...target, ...payload, id: target.id }); }
+        if (target) {
+          const merged = { ...target, ...payload, id: target.id };
+          const recurrence = merged.recurrence || 'once';
+          if (merged.status === 'missed' && recurrence === 'once' && !payload.status && merged.dueAt &&
+              new Date(merged.dueAt).getTime() > Date.now()) {
+            merged.status = 'pending';
+            merged.missLevel = 0;
+            merged.lastEscalatedAt = null;
+          }
+          updated.push(merged);
+        }
       }
       if (updated.length) await upsertMany('blocks', updated);
     });

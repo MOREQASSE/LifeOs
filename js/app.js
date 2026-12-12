@@ -294,7 +294,16 @@ const ctx = {
   updateBlock: (id, patch) => withUndo(async () => {
     const block = getRecord('blocks', id);
     if (!block) return;
-    await upsert('blocks', { ...block, ...patch });
+    const next = { ...block, ...patch };
+    // Postponing a missed one-time task into the future resurrects it.
+    const recurrence = next.recurrence || 'once';
+    if (next.status === 'missed' && recurrence === 'once' && !patch.status && next.dueAt &&
+        new Date(next.dueAt).getTime() > Date.now()) {
+      next.status = 'pending';
+      next.missLevel = 0;
+      next.lastEscalatedAt = null;
+    }
+    await upsert('blocks', next);
     playUiTick();
   }),
   nextMission: (id) => withUndo(async () => {
