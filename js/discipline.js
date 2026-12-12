@@ -91,7 +91,7 @@ export async function markMissed(blockId, reason = 'Missed block called out') {
 
   try {
     await batch(async () => {
-      await upsert('blocks', { ...block, status: 'missed' });
+      await upsert('blocks', { ...block, status: 'missed', missRefunded: false });
       await lockLeisureBlocks();
       await setDiscipline(next);
     });
@@ -105,6 +105,27 @@ export async function markMissed(blockId, reason = 'Missed block called out') {
   toast(`${quip('miss')} ${quip('locked')} (-${penalty} PTS // DEBT +15)`, 'bad');
   document.querySelectorAll('[data-lockout], .lockout-badge, .consequence-banner').forEach((node) => lockoutSlam(node));
   return next;
+}
+
+/** Reverse the base miss penalty when a missed one-time task is postponed. */
+export async function refundMissPenalty(block) {
+  if (!block || block.status !== 'missed' || block.missRefunded) return false;
+  const penalty = Math.max(15, Math.round((Number(block.disciplineWeight) || 10) * 1.5));
+  const current = getState().discipline;
+  const debtPoints = Math.max(0, current.debtPoints - 15);
+  const unlocked = current.leisureLocked && debtPoints === 0;
+  await batch(async () => {
+    await setDiscipline({
+      points: clamp(current.points + penalty, 0, 10000),
+      debtPoints,
+      leisureLocked: unlocked ? false : current.leisureLocked,
+      ledger: [entry(penalty, `Miss reversed (postponed): ${block.title}`, block.id), ...current.ledger].slice(0, 100)
+    });
+    if (unlocked) await unlockLeisureBlocks();
+  });
+  playUiTick();
+  toast(`${quip('update')} (+${penalty} PTS // DEBT -15)`, 'good');
+  return true;
 }
 
 /** Complete a block, burn debt and unlock leisure when the debt reaches zero. */
@@ -296,12 +317,16 @@ export async function auditMisses() {
   if (inferred.length) await upsertMany('blocks', inferred);
 
   // Dynamic deadline: a missed one-time task postponed into the future is no longer missed.
-  const resurrected = getState().blocks
+  const resurrectSources = getState().blocks
     .filter((block) => block.status === 'missed' &&
       (block.recurrence || 'once') === 'once' &&
-      block.dueAt && new Date(block.dueAt).getTime() > now)
-    .map((block) => ({ ...block, status: 'pending', missLevel: 0, lastEscalatedAt: null }));
-  if (resurrected.length) await upsertMany('blocks', resurrected);
+      block.dueAt && new Date(block.dueAt).getTime() > now);
+  const resurrected = resurrectSources
+    .map((block) => ({ ...block, status: 'pending', missLevel: 0, lastEscalatedAt: null, missRefunded: true }));
+  if (resurrected.length) {
+    await upsertMany('blocks', resurrected);
+    for (const source of resurrectSources) await refundMissPenalty(source);
+  }
 
   for (const block of getState().blocks) {
     if (!['pending', 'active'].includes(block.status)) continue;

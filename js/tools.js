@@ -7,7 +7,7 @@ import {
   getState, getConfig, getRecord, upsert, upsertMany, removeRecord,
   batch, uid, todayStr, addDays, addWorkoutCategory
 } from './store.js';
-import { rerouteDay, applyDisciplineAction, predictDueAt, awardTrainingCompletion } from './discipline.js';
+import { rerouteDay, applyDisciplineAction, predictDueAt, awardTrainingCompletion, refundMissPenalty } from './discipline.js';
 import { addBook } from './books-api.js';
 
 export const WRITE_TOOLS = new Set([
@@ -368,6 +368,7 @@ async function manageTodayBlocks(args = {}) {
   }
   if (action === 'update') {
     const updated = [];
+    const resurrectSources = [];
     await batch(async () => {
       for (const payload of payloads) {
         const target = (payload.id && getRecord('blocks', payload.id)) ||
@@ -380,12 +381,15 @@ async function manageTodayBlocks(args = {}) {
             merged.status = 'pending';
             merged.missLevel = 0;
             merged.lastEscalatedAt = null;
+            merged.missRefunded = true;
+            resurrectSources.push(target);
           }
           updated.push(merged);
         }
       }
       if (updated.length) await upsertMany('blocks', updated);
     });
+    for (const source of resurrectSources) await refundMissPenalty(source);
     return { label: 'Blocks updated', count: updated.length, ids: updated.map((b) => b.id) };
   }
   if (action === 'delete') {

@@ -10,7 +10,7 @@ import {
 } from './store.js';
 import {
   setEnergy, rerouteDay, markMissed, completeBlock, auditMisses, auditTrainingMisses,
-  getDamage, predictDueAt, awardTrainingCompletion, awardBookCompletion
+  getDamage, predictDueAt, awardTrainingCompletion, awardBookCompletion, refundMissPenalty
 } from './discipline.js';
 import { runAgentLoop } from './ai-adapter.js';
 import { addBook, updateBook, addBookWithMetadata } from './books-api.js';
@@ -297,13 +297,16 @@ const ctx = {
     const next = { ...block, ...patch };
     // Postponing a missed one-time task into the future resurrects it.
     const recurrence = next.recurrence || 'once';
-    if (next.status === 'missed' && recurrence === 'once' && !patch.status && next.dueAt &&
-        new Date(next.dueAt).getTime() > Date.now()) {
+    const resurrecting = next.status === 'missed' && recurrence === 'once' && !patch.status && next.dueAt &&
+      new Date(next.dueAt).getTime() > Date.now();
+    if (resurrecting) {
       next.status = 'pending';
       next.missLevel = 0;
       next.lastEscalatedAt = null;
+      next.missRefunded = true;
     }
     await upsert('blocks', next);
+    if (resurrecting) await refundMissPenalty(block);
     playUiTick();
   }),
   nextMission: (id) => withUndo(async () => {
