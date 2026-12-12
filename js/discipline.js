@@ -74,7 +74,9 @@ function maybeAdvanceStreak() {
 /** Mark a block missed: deduct points, raise debt, reset streak on 2+ core misses, lock leisure. */
 export async function markMissed(blockId, reason = 'Missed block called out') {
   const block = getRecord('blocks', blockId);
-  if (!block || block.status === 'missed' || block.status === 'completed') return null;
+  if (!block) { toast('That block ghosted the database first. Nothing to miss.', 'bad'); return null; }
+  if (block.status === 'missed') { toast('Already missed. Double jeopardy is not a thing, champ.', 'bad'); return null; }
+  if (block.status === 'completed') { toast('Already completed. Miss that ghost some other time.', 'bad'); return null; }
 
   const current = getState().discipline;
   const penalty = Math.max(15, Math.round((Number(block.disciplineWeight) || 10) * 1.5));
@@ -87,11 +89,17 @@ export async function markMissed(blockId, reason = 'Missed block called out') {
     ledger: [entry(-penalty, `${reason}: ${block.title}`, block.id), ...current.ledger].slice(0, 100)
   };
 
-  await batch(async () => {
-    await upsert('blocks', { ...block, status: 'missed' });
-    await lockLeisureBlocks();
-    await setDiscipline(next);
-  });
+  try {
+    await batch(async () => {
+      await upsert('blocks', { ...block, status: 'missed' });
+      await lockLeisureBlocks();
+      await setDiscipline(next);
+    });
+  } catch (error) {
+    console.error('[LifeOS] markMissed persist failed', error);
+    toast('The miss was real, the save was not. Try again, failure enthusiast.', 'bad');
+    throw error;
+  }
 
   playBuzz();
   toast(`${quip('miss')} ${quip('locked')} (-${penalty} PTS // DEBT +15)`, 'bad');
@@ -102,8 +110,10 @@ export async function markMissed(blockId, reason = 'Missed block called out') {
 /** Complete a block, burn debt and unlock leisure when the debt reaches zero. */
 export async function completeBlock(blockId, options = {}) {
   const block = getRecord('blocks', blockId);
-  if (!block || ['completed', 'locked'].includes(block.status)) return null;
-  if (block.status === 'missed' && !options.late) return null;
+  if (!block) { toast('That block vanished before you could finish it. Spooky.', 'bad'); return null; }
+  if (block.status === 'completed') { toast('Already done. Trying to farm it twice? Bold.', 'bad'); return null; }
+  if (block.status === 'locked') { toastQuip('locked', 'bad', 'Locked means locked.'); return null; }
+  if (block.status === 'missed' && !options.late) { toastQuip('miss', 'bad', 'Already missed. Use the late pass if you must.'); return null; }
 
   const current = getState().discipline;
   const late = Boolean(options.late);
@@ -114,17 +124,23 @@ export async function completeBlock(blockId, options = {}) {
   const reward = late ? 0 : (block.isRecoveryTask ? 5 : 2);
   const streakPatch = late ? null : (maybeAdvanceStreak() || {});
 
-  await batch(async () => {
-    await upsert('blocks', { ...block, status: 'completed', completedAt: new Date().toISOString() });
-    await setDiscipline({
-      points: Math.min(100, current.points + reward),
-      debtPoints,
-      leisureLocked: unlocked ? false : current.leisureLocked,
-      streakDays: streakPatch?.streakDays ?? current.streakDays,
-      ledger: [entry(reward, `${late ? 'Late completion (half momentum)' : 'Completed'}${block.isRecoveryTask && !late ? ' recovery' : ''}: ${block.title}`, block.id), ...current.ledger].slice(0, 100)
+  try {
+    await batch(async () => {
+      await upsert('blocks', { ...block, status: 'completed', completedAt: new Date().toISOString() });
+      await setDiscipline({
+        points: Math.min(100, current.points + reward),
+        debtPoints,
+        leisureLocked: unlocked ? false : current.leisureLocked,
+        streakDays: streakPatch?.streakDays ?? current.streakDays,
+        ledger: [entry(reward, `${late ? 'Late completion (half momentum)' : 'Completed'}${block.isRecoveryTask && !late ? ' recovery' : ''}: ${block.title}`, block.id), ...current.ledger].slice(0, 100)
+      });
+      if (unlocked) await unlockLeisureBlocks();
     });
-    if (unlocked) await unlockLeisureBlocks();
-  });
+  } catch (error) {
+    console.error('[LifeOS] completeBlock persist failed', error);
+    toast('Finished it, then failed to save it. Peak performance.', 'bad');
+    throw error;
+  }
 
   playClick();
   if (unlocked) {
@@ -283,8 +299,12 @@ export async function auditMisses() {
     if (!['pending', 'active'].includes(block.status)) continue;
     const due = new Date(block.dueAt || predictDueAt(block)).getTime() + grace;
     if (now > due) {
-      await markMissed(block.id, 'AUTO-MISS // predicted deadline passed');
-      marked.push(block.id);
+      try {
+        await markMissed(block.id, 'AUTO-MISS // predicted deadline passed');
+        marked.push(block.id);
+      } catch (error) {
+        console.error('[LifeOS] auto-miss failed for block', block.id, error);
+      }
     }
   }
 

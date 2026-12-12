@@ -391,7 +391,8 @@ export function toast(message, kind = '') {
   node.className = `toast ${kind ? `toast--${kind}` : ''}`.trim();
   node.textContent = message;
   region.appendChild(node);
-  const ttl = kind === 'bad' ? 4200 : 2600;
+  while (region.children.length > 3) region.firstElementChild?.remove();
+  const ttl = kind === 'bad' ? 6000 : 4000;
   setTimeout(() => node.remove(), ttl);
 }
 

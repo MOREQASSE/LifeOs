@@ -271,8 +271,10 @@ const ctx = {
   redo,
   reroute: () => withUndo(() => rerouteDay({ energy: getConfig().currentEnergyLevel })),
 
-  completeBlock: (id, options) => withUndo(() => completeBlock(id, options)),
-  missBlock: (id) => withUndo(() => markMissed(id)),
+  completeBlock: (id, options) => withUndo(() => completeBlock(id, options))
+    .catch((error) => console.error('[LifeOS] complete action failed (already reported)', error)),
+  missBlock: (id) => withUndo(() => markMissed(id))
+    .catch((error) => console.error('[LifeOS] miss action failed (already reported)', error)),
   deleteBlock: (id) => withUndo(async () => {
     await removeRecord('blocks', id);
     playClick();

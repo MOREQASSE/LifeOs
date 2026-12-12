@@ -39,7 +39,7 @@
 
   --z-topbar: 40;
   --z-drawer: 60;
-  --z-toast: 80;
+  --z-toast: 10000;
   --blood-alpha: 0;
 }
 
