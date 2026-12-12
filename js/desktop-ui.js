@@ -343,10 +343,51 @@ function toLocalInput(iso) {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
+const WEEK_DAYS = ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN'];
+
+function todayWeekIndex() {
+  return (new Date().getDay() + 6) % 7;
+}
+
 function recurrenceSelect(current = 'once', draftKey = '') {
-  return `<select name="recurrence" ${draftKey ? `data-draft="${draftKey}"` : ''}>
+  return `<select name="recurrence" data-change="recurrence-toggle" ${draftKey ? `data-draft="${draftKey}"` : ''}>
     ${RECURRENCE.map((item) => `<option value="${item.id}" ${current === item.id ? 'selected' : ''}>${item.label}</option>`).join('')}
   </select>`;
+}
+
+function dueField(inner) {
+  return `<div class="due-wrap"><div class="due-field-inner">${inner}</div></div>`;
+}
+
+function weekChecksField(selected = null) {
+  const active = selected && selected.length ? selected : [todayWeekIndex()];
+  return `<div class="week-wrap"><div class="week-field-inner">
+    <div class="week-checks">
+      <span class="week-checks__label">Weekly on</span>
+      <div class="week-days">
+        ${WEEK_DAYS.map((label, index) => `<button type="button" class="week-day" data-action="week-day" data-day="${index}" aria-pressed="${active.includes(index)}">${label}</button>`).join('')}
+      </div>
+    </div>
+  </div></div>`;
+}
+
+function syncRecurrenceFields(form) {
+  if (!form) return;
+  const select = form.querySelector('select[name="recurrence"]');
+  if (!select) return;
+  const value = select.value || 'once';
+  const dueWrap = form.querySelector('.due-wrap');
+  const weekWrap = form.querySelector('.week-wrap');
+  dueWrap?.classList.toggle('is-collapsed', value !== 'once');
+  weekWrap?.classList.toggle('is-collapsed', value !== 'weekly');
+  form.classList.toggle('is-weekly', value === 'weekly');
+  const dueInput = form.querySelector('input[name="dueAt"]');
+  if (dueInput) dueInput.disabled = value !== 'once';
+}
+
+function collectedWeekDays(form) {
+  return [...form.querySelectorAll('.week-day[aria-pressed="true"]')]
+    .map((button) => Number(button.dataset.day));
 }
 
 function bodyGroup(part, inner, stats) {
@@ -887,7 +928,8 @@ function blockCard(block, energy) {
             <div class="field"><label>Weight</label><input name="disciplineWeight" type="number" value="${block.disciplineWeight || 0}"></div>
           </div>
           <div class="field"><label>Recurrence</label>${recurrenceSelect(block.recurrence || 'once')}</div>
-          <div class="field"><label>Due</label><input name="dueAt" type="datetime-local" value="${esc(toLocalInput(block.dueAt))}"></div>
+          ${dueField(`<div class="field"><label>Due</label><input name="dueAt" type="datetime-local" value="${esc(toLocalInput(block.dueAt))}"></div>`)}
+          ${weekChecksField(block.weekDays || [])}
           <div class="row"><button class="btn btn--sm btn--primary" type="submit">${ic('save', 11)} SAVE</button><button type="button" class="btn btn--sm" data-action="block-edit-cancel">CANCEL</button></div>
         </form>
       </div>
@@ -1035,7 +1077,8 @@ function center(state, config) {
         <div class="field"><label>Minutes</label><input name="durationMinutes" type="number" min="5" value="30"></div>
         <div class="field"><label>Weight</label><input name="disciplineWeight" type="number" min="0" value="10"></div>
         <div class="field"><label>Recurrence</label>${recurrenceSelect('once', 'addBlockRecurrence')}</div>
-        <div class="field"><label>Due (blank = smart predict)</label><input name="dueAt" type="datetime-local" data-draft="addBlockDue"></div>
+        ${dueField(`<div class="field"><label>Due (blank = smart predict)</label><input name="dueAt" type="datetime-local" data-draft="addBlockDue"></div>`)}
+        ${weekChecksField()}
         <button class="btn btn--primary" type="submit">${ic('plus', 12)} ADD BLOCK</button>
       </div>
     </form>
@@ -1330,7 +1373,8 @@ function dock(state, config) {
           <div class="field"><label>Energy</label><select name="energyWindow">${ENERGIES.map((e) => `<option value="${e}" ${e === config.currentEnergyLevel ? 'selected' : ''}>${e}</option>`).join('')}</select></div>
         </div>
         <div class="field"><label>Recurrence</label>${recurrenceSelect('once', 'dockBlockRecurrence')}</div>
-        <input name="dueAt" type="datetime-local" data-draft="dockBlockDue" placeholder="Smart due time">
+        ${dueField(`<div class="field"><label>Due (blank = smart predict)</label><input name="dueAt" type="datetime-local" data-draft="dockBlockDue"></div>`)}
+        ${weekChecksField()}
         <button class="btn btn--primary btn--block" type="submit">${ic('plus', 12)} ADD BLOCK</button>
       </form>
       <form class="dock-form" data-form="dock-path">
@@ -1508,6 +1552,7 @@ export function unmount() {
 function afterRender(state) {
   root.querySelectorAll('form').forEach((form) => {
     if (form.querySelector('[data-cat-level]')) syncCategoryFields(form);
+    if (form.querySelector('select[name="recurrence"]')) syncRecurrenceFields(form);
     syncWeightFields(form);
     form.querySelectorAll('input[name="targetSets"], input[name="sets"]').forEach((input) => {
       const warning = form.querySelector('.sets-warning');
@@ -1568,6 +1613,11 @@ function onClick(event) {
     case 'undo': ctx.undo(); break;
     case 'redo': ctx.redo(); break;
     case 'domain-filter': activeDomain = value; ctx.refresh(); break;
+    case 'week-day': {
+      const pressed = button.getAttribute('aria-pressed') !== 'true';
+      button.setAttribute('aria-pressed', String(pressed));
+      break;
+    }
     case 'jump': {
       const target = document.getElementById(button.dataset.jump);
       const center = root.querySelector('.center');
@@ -1642,6 +1692,7 @@ function onChange(event) {
   if (node.dataset.change === 'book-status') ctx.updateBook(node.dataset.id, { status: node.value });
   if (node.dataset.change === 'block-link') ctx.linkBlock(node.dataset.id, node.value || null);
   if (node.dataset.change === 'wo-category') syncCategoryFields(node.closest('form'));
+  if (node.dataset.change === 'recurrence-toggle') syncRecurrenceFields(node.closest('form'));
   if (node.dataset.change === 'bodyweight-toggle') syncWeightFields(node.closest('form'));
   if (node.dataset.change === 'ai-provider') {
     saveConfig({ provider: node.value });
@@ -1665,6 +1716,7 @@ function onSubmit(event) {
         disciplineWeight: Number(get('disciplineWeight')) || 0,
         recurrence: get('recurrence') || 'once',
         dueAt: get('dueAt') ? new Date(get('dueAt')).toISOString() : undefined,
+        weekDays: collectedWeekDays(form),
         autoMiss: true
       });
       drafts.blockTitle = ''; drafts.addBlockDue = '';
@@ -1715,6 +1767,7 @@ function onSubmit(event) {
         disciplineWeight: Number(get('disciplineWeight')) || 0,
         recurrence: get('recurrence') || 'once',
         dueAt: get('dueAt') ? new Date(get('dueAt')).toISOString() : null,
+        weekDays: collectedWeekDays(form),
         autoMiss: true
       });
       editingBlock = null;
@@ -1758,6 +1811,7 @@ function onSubmit(event) {
         durationMinutes: 30, disciplineWeight: 10,
         recurrence: get('recurrence') || 'once',
         dueAt: get('dueAt') ? new Date(get('dueAt')).toISOString() : undefined,
+        weekDays: collectedWeekDays(form),
         autoMiss: true
       });
       drafts.dockBlock = ''; drafts.dockBlockDue = '';

@@ -328,6 +328,7 @@ const ctx = {
       isRecoveryTask: false,
       order: count + 1,
       recurrence: ['once', 'daily', 'weekly'].includes(payload.recurrence) ? payload.recurrence : 'once',
+      weekDays: Array.isArray(payload.weekDays) ? payload.weekDays.filter((d) => Number.isInteger(Number(d)) && Number(d) >= 0 && Number(d) <= 6).map(Number) : [],
       autoMiss: payload.autoMiss !== false,
       missLevel: 0,
       lastEscalatedAt: null,
