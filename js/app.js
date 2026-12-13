@@ -10,7 +10,7 @@ import {
 } from './store.js';
 import {
   setEnergy, rerouteDay, markMissed, completeBlock, auditMisses, auditTrainingMisses,
-  getDamage, predictDueAt, awardTrainingCompletion, awardBookCompletion, refundMissPenalty, deleteBlockWithRefund
+  getDamage, predictDueAt, awardTrainingCompletion, awardBookCompletion, refundMissPenalty, deleteBlockWithRefund, deleteRoadmapWithCleanup
 } from './discipline.js';
 import { runAgentLoop } from './ai-adapter.js';
 import { addBook, updateBook, addBookWithMetadata } from './books-api.js';
@@ -815,8 +815,10 @@ const ctx = {
     });
   },
   deleteRoadmap: (id) => withUndo(async () => {
-    await removeRecord('roadmaps', id);
-    toastQuip('delete');
+    const { tasksDeleted, refunded } = await deleteRoadmapWithCleanup(id);
+    playClick();
+    if (!refunded) toastQuip('delete');
+    if (tasksDeleted) toast(`${tasksDeleted} LINKED TASK${tasksDeleted === 1 ? '' : 'S'} DELETED${refunded ? ` // ${refunded} REFUNDED` : ''}`);
   }),
   updateRoadmap: (id, patch) => withUndo(async () => {
     const roadmap = getRecord('roadmaps', id);

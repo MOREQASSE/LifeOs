@@ -138,6 +138,20 @@ export async function deleteBlockWithRefund(blockId) {
   return { deleted: true, refunded };
 }
 
+/** Delete a roadmap plus every task linked to it; missed linked tasks get their penalty reversed. */
+export async function deleteRoadmapWithCleanup(roadmapId) {
+  const roadmap = getRecord('roadmaps', roadmapId);
+  if (!roadmap) return { deleted: false, tasksDeleted: 0, refunded: 0 };
+  const linked = getState().blocks.filter((block) => block.roadmapId === roadmapId);
+  let refunded = 0;
+  for (const block of linked) {
+    const result = await deleteBlockWithRefund(block.id);
+    if (result.refunded) refunded += 1;
+  }
+  await removeRecord('roadmaps', roadmapId);
+  return { deleted: true, tasksDeleted: linked.length, refunded };
+}
+
 /** Complete a block, burn debt and unlock leisure when the debt reaches zero. */
 export async function completeBlock(blockId, options = {}) {
   const block = getRecord('blocks', blockId);
