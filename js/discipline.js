@@ -4,7 +4,7 @@
  */
 
 import {
-  getState, getConfig, saveConfig, setDiscipline, upsert, upsertMany, getRecord,
+  getState, getConfig, saveConfig, setDiscipline, upsert, upsertMany, removeRecord, getRecord,
   batch, uid, todayStr, addDays
 } from './store.js';
 import {
@@ -119,13 +119,23 @@ export async function refundMissPenalty(block) {
       points: clamp(current.points + penalty, 0, 10000),
       debtPoints,
       leisureLocked: unlocked ? false : current.leisureLocked,
-      ledger: [entry(penalty, `Miss reversed (postponed): ${block.title}`, block.id), ...current.ledger].slice(0, 100)
+      ledger: [entry(penalty, `Miss reversed: ${block.title}`, block.id), ...current.ledger].slice(0, 100)
     });
     if (unlocked) await unlockLeisureBlocks();
   });
   playUiTick();
   toast(`${quip('update')} (+${penalty} PTS // DEBT -15)`, 'good');
   return true;
+}
+
+/** Delete a block; if it was missed, the miss penalty is refunded too. */
+export async function deleteBlockWithRefund(blockId) {
+  const block = getRecord('blocks', blockId);
+  if (!block) return { deleted: false, refunded: false };
+  const wasMissed = block.status === 'missed' && !block.missRefunded;
+  await removeRecord('blocks', blockId);
+  const refunded = wasMissed ? await refundMissPenalty(block) : false;
+  return { deleted: true, refunded };
 }
 
 /** Complete a block, burn debt and unlock leisure when the debt reaches zero. */

@@ -10,7 +10,7 @@ import {
 } from './store.js';
 import {
   setEnergy, rerouteDay, markMissed, completeBlock, auditMisses, auditTrainingMisses,
-  getDamage, predictDueAt, awardTrainingCompletion, awardBookCompletion, refundMissPenalty
+  getDamage, predictDueAt, awardTrainingCompletion, awardBookCompletion, refundMissPenalty, deleteBlockWithRefund
 } from './discipline.js';
 import { runAgentLoop } from './ai-adapter.js';
 import { addBook, updateBook, addBookWithMetadata } from './books-api.js';
@@ -648,9 +648,9 @@ const ctx = {
   missBlock: (id) => withUndo(() => markMissed(id))
     .catch((error) => console.error('[LifeOS] miss action failed (already reported)', error)),
   deleteBlock: (id) => withUndo(async () => {
-    await removeRecord('blocks', id);
+    const { refunded } = await deleteBlockWithRefund(id);
     playClick();
-    toastQuip('delete');
+    if (!refunded) toastQuip('delete');
   }),
   applyBlockLayout: (changes) => withUndo(async () => {
     const entries = Object.entries(changes || {});

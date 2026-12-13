@@ -7,7 +7,7 @@ import {
   getState, getConfig, getRecord, upsert, upsertMany, removeRecord,
   batch, uid, todayStr, addDays, addWorkoutCategory
 } from './store.js';
-import { rerouteDay, applyDisciplineAction, predictDueAt, awardTrainingCompletion, refundMissPenalty } from './discipline.js';
+import { rerouteDay, applyDisciplineAction, predictDueAt, awardTrainingCompletion, refundMissPenalty, deleteBlockWithRefund } from './discipline.js';
 import { addBook } from './books-api.js';
 
 export const WRITE_TOOLS = new Set([
@@ -396,14 +396,17 @@ async function manageTodayBlocks(args = {}) {
   }
   if (action === 'delete') {
     const ids = [];
-    await batch(async () => {
-      for (const payload of payloads) {
-        const target = (payload.id && getRecord('blocks', payload.id)) ||
-          getState().blocks.find((b) => b.title.toLowerCase() === String(payload.title || '').toLowerCase());
-        if (target) { ids.push(target.id); await removeRecord('blocks', target.id); }
+    const refundedIds = [];
+    for (const payload of payloads) {
+      const target = (payload.id && getRecord('blocks', payload.id)) ||
+        getState().blocks.find((b) => b.title.toLowerCase() === String(payload.title || '').toLowerCase());
+      if (target) {
+        ids.push(target.id);
+        const result = await deleteBlockWithRefund(target.id);
+        if (result.refunded) refundedIds.push(target.id);
       }
-    });
-    return { label: 'Blocks deleted', count: ids.length, ids };
+    }
+    return { label: 'Blocks deleted', count: ids.length, ids, refunded: refundedIds.length, refundedIds };
   }
   throw new Error(`Unknown block action: ${action}`);
 }
