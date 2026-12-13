@@ -194,6 +194,14 @@
 /* Fixed-height chart frames: Chart.js needs a sized parent, otherwise its
    responsive resize observer feeds on its own growth and loops forever. */
 .chart-wrap { position: relative; width: 100%; overflow: hidden; }
+.chart-wrap--bar { overflow: visible; }
+.chart-tip { position: absolute; z-index: 30; pointer-events: none; background: var(--ink-primary); color: #fff; border: 2px solid var(--accent-volt); box-shadow: var(--shadow-hard); padding: 8px 10px; max-width: 240px; min-width: 150px; }
+.chart-tip[hidden] { display: none; }
+.chart-tip strong { display: block; font-family: var(--font-mono); font-size: 10px; font-weight: 800; letter-spacing: .06em; color: var(--accent-volt); margin-bottom: 4px; }
+.chart-tip span { display: block; font-family: var(--font-mono); font-size: 10px; line-height: 1.45; overflow-wrap: anywhere; }
+.chart-tip em { display: block; font-style: normal; font-family: var(--font-mono); font-size: 10px; font-weight: 800; color: var(--accent-cyan); margin-top: 5px; }
+.chart-tip::after { content: ""; position: absolute; left: var(--arrow-x, 50%); bottom: -8px; width: 12px; height: 12px; background: var(--ink-primary); border-right: 2px solid var(--accent-volt); border-bottom: 2px solid var(--accent-volt); transform: translateX(-50%) rotate(45deg); }
+.chart-tip.is-below::after { bottom: auto; top: -8px; transform: translateX(-50%) rotate(225deg); }
 .chart-wrap--bar { height: 132px; }
 .chart-wrap--radar { height: 156px; }
 .chart-wrap canvas { display: block; width: 100% !important; height: 100% !important; max-width: 100%; max-height: 100%; }

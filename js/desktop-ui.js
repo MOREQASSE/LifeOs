@@ -884,7 +884,7 @@ function rail(state, config) {
 
     <section class="card" data-region="rail-momentum">
       ${sectionHead('chart-no-axes-column', 'Momentum // 7D', `<span class="section-count">POINT DELTA</span>`)}
-      <div class="chart-wrap chart-wrap--bar"><canvas id="momentum-chart"></canvas></div>
+      <div class="chart-wrap chart-wrap--bar"><canvas id="momentum-chart"></canvas><div id="momentum-tooltip" class="chart-tip" hidden></div></div>
     </section>
 
     <section class="card" data-region="rail-balance">
@@ -1464,6 +1464,12 @@ function drawCharts(state) {
       .reduce((sum, item) => sum + item.delta, 0);
   });
   const labels = days.map((day) => day.toLocaleDateString(undefined, { weekday: 'short' }));
+  const entriesByDay = days.map((day) => {
+    const key = day.toISOString().slice(0, 10);
+    return ledger
+      .filter((item) => item.timestamp.slice(0, 10) === key)
+      .sort((a, b) => new Date(a.timestamp) - new Date(b.timestamp));
+  });
 
   const momentum = document.getElementById('momentum-chart');
   if (momentum) {
@@ -1481,7 +1487,61 @@ function drawCharts(state) {
       },
       options: {
         responsive: true, maintainAspectRatio: false, animation: { duration: 280 },
-        plugins: { legend: { display: false } },
+        plugins: {
+          legend: { display: false },
+          tooltip: {
+            enabled: false,
+            external: (context) => {
+              const tip = document.getElementById('momentum-tooltip');
+              const { chart, tooltip } = context;
+              if (!tip || !tooltip.dataPoints?.length) { if (tip) tip.hidden = true; return; }
+              const index = tooltip.dataPoints[0].dataIndex;
+              const day = days[index];
+              const entries = entriesByDay[index] || [];
+              const total = deltas[index] || 0;
+              const shorten = (reason) => String(reason || '')
+                .replace(/^Missed block called out:\s*/i, 'MISSED: ')
+                .replace(/^AUTO-MISS \/\/ predicted deadline passed:\s*/i, 'AUTO-MISS: ')
+                .replace(/^Late completion \(half momentum\):\s*/i, 'LATE: ')
+                .replace(/^Miss reversed \(postponed\):\s*/i, 'REVERSED: ')
+                .replace(/^Completed recovery:\s*/i, 'RECOVERY DONE: ')
+                .replace(/^Completed:\s*/i, 'DONE: ')
+                .replace(/^Training complete:\s*/i, 'TRAINED: ')
+                .replace(/^Book finished:\s*/i, 'READ: ');
+              const wrap = (text, width = 30) => {
+                const words = String(text).split(/\s+/).filter(Boolean);
+                const lines = [];
+                let line = '';
+                for (const word of words) {
+                  if (line && line.length + 1 + word.length > width) { lines.push(line); line = word; }
+                  else line = line ? `${line} ${word}` : word;
+                }
+                if (line) lines.push(line);
+                return lines;
+              };
+              const title = day ? day.toLocaleDateString(undefined, { weekday: 'long', day: '2-digit', month: 'short' }).toUpperCase() : '';
+              const bodyLines = entries.length
+                ? entries.flatMap((entry) => wrap(`${entry.delta > 0 ? '+' : ''}${entry.delta} PTS · ${shorten(entry.reason)}`))
+                : ['No point changes that day.'];
+              tip.innerHTML = `<strong>${esc(title)}</strong><span>${bodyLines.map((line) => esc(line)).join('<br>')}</span><em>NET ${total > 0 ? '+' : ''}${total} PTS</em>`;
+              tip.hidden = false;
+              const wrapEl = chart.canvas.parentElement;
+              const wr = wrapEl.getBoundingClientRect();
+              const cr = chart.canvas.getBoundingClientRect();
+              const tw = tip.offsetWidth;
+              const th = tip.offsetHeight;
+              const centerX = tooltip.x + cr.left - wr.left;
+              const left = Math.max(0, Math.min(Math.max(0, wr.width - tw), centerX - tw / 2));
+              let top = tooltip.y + cr.top - wr.top - th - 12;
+              let below = false;
+              if (top < 0) { top = tooltip.y + cr.top - wr.top + 14; below = true; }
+              tip.style.left = `${left}px`;
+              tip.style.top = `${top}px`;
+              tip.classList.toggle('is-below', below);
+              tip.style.setProperty('--arrow-x', `${Math.max(14, Math.min(Math.max(14, tw - 14), centerX - left))}px`);
+            }
+          }
+        },
         scales: { x: { grid: { display: false }, ticks: { font: { size: 8 } } }, y: { ticks: { font: { size: 8 } }, grid: { color: '#ddd' } } }
       }
     }));
