@@ -291,6 +291,36 @@ function generatedBlocks(milestones, roadmapId, domain) {
   return blocks;
 }
 
+/** Build concrete daily blocks for ONE milestone (manual UI "generate tasks" action). */
+export function buildMilestoneBlocks(roadmap, milestone) {
+  const count = Math.max(1, Math.min(6, Number(milestone.estimatedBlocks) || 2));
+  const actions = splitActions(milestone.details, count);
+  const verbs = ['Draft', 'Build', 'Review', 'Test', 'Refine', 'Ship'];
+  while (actions.length < count) {
+    actions.push(toAction(`${verbs[actions.length % verbs.length]} ${milestone.title}`));
+  }
+  const today = todayStr();
+  const energy = getConfig().currentEnergyLevel || 'steady';
+  const used = getState().blocks
+    .filter((block) => block.date === today && block.status === 'pending')
+    .reduce((sum, block) => sum + (Number(block.durationMinutes) || 30), 0);
+  let remaining = Math.max(0, 420 - used);
+  let order = getState().blocks.filter((block) => block.date === today).length + 1;
+  return actions.slice(0, count).map((action) => {
+    const date = remaining >= 25 ? today : addDays(today, 1);
+    if (date === today) remaining -= 25;
+    const draft = {
+      id: uid('blk'), date, title: action, domain: roadmap.domain, energyWindow: energy,
+      durationMinutes: 25, status: 'pending', roadmapId: roadmap.id,
+      disciplineWeight: 10, isRecoveryTask: false, recurrence: 'once',
+      autoMiss: true, missLevel: 0, lastEscalatedAt: null, completedAt: null,
+      order: date === today ? order++ : 90
+    };
+    draft.dueAt = predictDueAt(draft);
+    return draft;
+  });
+}
+
 async function createOrUpdateRoadmap(args = {}) {
   const id = args.id || uid('rm');
   const existing = getRecord('roadmaps', id);

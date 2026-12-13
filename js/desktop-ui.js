@@ -1098,14 +1098,36 @@ function renderWorkspace(state) {
   </div>`;
 }
 
+function newMilestoneRow() {
+  const suffix = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  return `<div class="milestone-edit-row" data-ms-row data-ms-new="1">
+    <input class="ms-title" name="ms_new_${suffix}" placeholder="Milestone title">
+    <input class="ms-details" name="md_new_${suffix}" placeholder="Details → generates daily tasks">
+    <input class="ms-due" type="date" name="due_new_${suffix}">
+    <input class="ms-est" type="number" min="0" value="2" name="est_new_${suffix}" title="Estimated blocks">
+    <label class="ms-done"><input type="checkbox" name="done_new_${suffix}"> Done</label>
+    <button type="button" class="btn btn--sm btn--icon" data-action="ms-up" title="Move up">${ic('arrow-up', 11)}</button>
+    <button type="button" class="btn btn--sm btn--icon" data-action="ms-down" title="Move down">${ic('arrow-down', 11)}</button>
+    <button type="button" class="btn btn--sm btn--icon" data-action="ms-remove-row" title="Remove row">${ic('x', 11)}</button>
+  </div>`;
+}
+
 function renderRoadmaps(state) {
   const linked = (id) => state.blocks.filter((b) => b.roadmapId === id).length;
+  const linkedBlocks = (id) => state.blocks
+    .filter((b) => b.roadmapId === id)
+    .sort((a, b) => `${a.date}${a.order ?? 99}`.localeCompare(`${b.date}${b.order ?? 99}`));
+  const linkableTasks = state.blocks
+    .filter((b) => !b.roadmapId && b.status === 'pending')
+    .sort((a, b) => a.date.localeCompare(b.date) || (a.order ?? 99) - (b.order ?? 99))
+    .slice(0, 12);
   return `
     <form class="form-row" data-form="roadmap-form" style="margin-bottom:12px">
       <div class="field"><label>Title</label><input name="title" data-draft="rmTitle" placeholder="Roadmap title" required></div>
       <div class="field"><label>Domain</label><select name="domain">${ROADMAP_DOMAINS.map((d) => `<option value="${d}">${d}</option>`).join('')}</select></div>
       <div class="field"><label>Deadline</label><input name="deadline" type="date"></div>
       <div class="field" style="flex:2 1 260px"><label>Milestones (one per line)</label><textarea name="milestones" data-draft="rmMilestones" placeholder="Phase 1&#10;Phase 2"></textarea></div>
+      <label class="auto-miss-row"><input class="auto-miss-check" type="checkbox" name="generateBlocks"> GENERATE DAILY TASKS</label>
       <button class="btn btn--dark" type="submit">${ic('plus', 12)} BUILD PATH</button>
     </form>
     <div class="list">
@@ -1116,14 +1138,20 @@ function renderRoadmaps(state) {
             <form class="rm-edit-form" data-form="roadmap-edit" data-id="${esc(rm.id)}">
               <div class="field"><label>Title</label><input name="title" value="${esc(rm.title)}"></div>
               <div class="field"><label>Deadline</label><input name="deadline" type="date" value="${rm.deadline ? esc(rm.deadline.slice(0, 10)) : ''}"></div>
-              <div class="field"><label>Milestones // edit, remove or append</label>
-                ${rm.milestones.map((ms) => `<div class="milestone-edit-row">
-                  <input name="ms_${esc(ms.id)}" value="${esc(ms.title)}">
-                  <input name="md_${esc(ms.id)}" value="${esc(ms.details || '')}" placeholder="Details → generates daily tasks">
-                  <input type="hidden" name="done_${esc(ms.id)}" value="${ms.completed ? '1' : '0'}">
+              <div class="field"><label>Milestones // title · details · due · blocks · done — reorder with arrows</label>
+                <div class="ms-rows">
+                ${rm.milestones.map((ms) => `<div class="milestone-edit-row" data-ms-row data-ms-id="${esc(ms.id)}">
+                  <input class="ms-title" name="ms_${esc(ms.id)}" value="${esc(ms.title)}">
+                  <input class="ms-details" name="md_${esc(ms.id)}" value="${esc(ms.details || '')}" placeholder="Details → generates daily tasks">
+                  <input class="ms-due" type="date" name="due_${esc(ms.id)}" value="${ms.dueDate ? esc(String(ms.dueDate).slice(0, 10)) : ''}" title="Due date">
+                  <input class="ms-est" type="number" min="0" name="est_${esc(ms.id)}" value="${ms.estimatedBlocks || 2}" title="Estimated blocks">
+                  <label class="ms-done"><input type="checkbox" name="done_${esc(ms.id)}" ${ms.completed ? 'checked' : ''}> Done</label>
+                  <button type="button" class="btn btn--sm btn--icon" data-action="ms-up" title="Move up">${ic('arrow-up', 11)}</button>
+                  <button type="button" class="btn btn--sm btn--icon" data-action="ms-down" title="Move down">${ic('arrow-down', 11)}</button>
                   <button type="button" class="btn btn--sm btn--icon" data-action="milestone-delete" data-id="${esc(rm.id)}" data-milestone="${esc(ms.id)}" title="Remove milestone">${ic('trash-2', 11)}</button>
                 </div>`).join('') || '<div class="empty-state">No milestones</div>'}
-                <input name="newMilestone" placeholder="+ Add a milestone">
+                </div>
+                <button type="button" class="btn btn--sm" data-action="ms-add" data-id="${esc(rm.id)}">${ic('plus', 11)} MILESTONE</button>
               </div>
               <div class="row"><button class="btn btn--sm btn--primary" type="submit">${ic('save', 11)} SAVE PATH</button><button type="button" class="btn btn--sm" data-action="roadmap-edit-cancel">CANCEL</button></div>
             </form>
@@ -1145,7 +1173,29 @@ function renderRoadmaps(state) {
                 <span class="grow">${esc(ms.title)}</span>
                 ${ms.dueDate ? chip(esc(ms.dueDate), 'chip--muted') : ''}
                 ${chip(`${ms.estimatedBlocks || 0} blocks`, 'chip--muted')}
+                ${ms.completed ? '' : `<button class="btn btn--sm btn--icon" data-action="milestone-generate" data-id="${esc(rm.id)}" data-milestone="${esc(ms.id)}" title="Generate daily tasks from details">${ic('sparkles', 11)}</button>`}
               </div>`).join('') || '<div class="empty-state">No milestones</div>'}
+            </div>
+            <div class="roadmap-linked">
+              <div class="eyebrow">${ic('link', 10)} Linked tasks (${linkedBlocks(rm.id).length})</div>
+              ${linkedBlocks(rm.id).length ? linkedBlocks(rm.id).map((b) => `
+                <div class="linked-row">
+                  ${chip(b.status.toUpperCase(), b.status === 'completed' ? 'chip--volt' : b.status === 'missed' ? 'chip--crimson' : 'chip--muted')}
+                  <span class="grow truncate">${esc(b.title)}</span>
+                  <span class="mono linked-meta">${esc(b.date.slice(5))} · ${esc(b.energyWindow)} · ${b.durationMinutes || 30}m</span>
+                  <button class="btn btn--sm btn--icon" data-action="unlink-block" data-id="${esc(b.id)}" title="Unlink task">${ic('unlink', 11)}</button>
+                </div>`).join('') : '<div class="empty-state">No linked tasks yet</div>'}
+              <div class="row linked-tools">
+                <select data-change="roadmap-link-task" data-id="${esc(rm.id)}">
+                  <option value="">Link existing pending task…</option>
+                  ${linkableTasks.map((b) => `<option value="${esc(b.id)}">${esc(b.title)}</option>`).join('')}
+                </select>
+              </div>
+              <form class="row linked-new" data-form="roadmap-new-task" data-id="${esc(rm.id)}">
+                <input name="title" placeholder="New linked task title" required>
+                <select name="energyWindow">${ENERGIES.map((e) => `<option value="${e}">${e}</option>`).join('')}</select>
+                <button class="btn btn--sm btn--primary" type="submit">${ic('plus', 11)} TASK</button>
+              </form>
             </div>
           </div>
         </article>`).join('') : '<div class="empty-state">No paths yet. Build one above or ask the AI coach.</div>'}
@@ -1741,6 +1791,30 @@ function onClick(event) {
     case 'roadmap-edit-cancel': editingRoadmap = null; ctx.refresh(); break;
     case 'milestone-delete': ctx.deleteMilestone(id, milestone); break;
     case 'roadmap-delete': ctx.deleteRoadmap(id); break;
+    case 'milestone-generate': ctx.generateMilestoneTasks(id, milestone); break;
+    case 'unlink-block': ctx.linkBlock(id, null); break;
+    case 'ms-add': {
+      const rows = button.closest('.field')?.querySelector('.ms-rows');
+      if (rows) {
+        const holder = document.createElement('div');
+        holder.innerHTML = newMilestoneRow();
+        const row = holder.firstElementChild;
+        rows.appendChild(row);
+        row.querySelector('.ms-title')?.focus();
+      }
+      break;
+    }
+    case 'ms-up': {
+      const row = button.closest('[data-ms-row]');
+      if (row?.previousElementSibling) row.parentNode.insertBefore(row, row.previousElementSibling);
+      break;
+    }
+    case 'ms-down': {
+      const row = button.closest('[data-ms-row]');
+      if (row?.nextElementSibling) row.parentNode.insertBefore(row.nextElementSibling, row);
+      break;
+    }
+    case 'ms-remove-row': button.closest('[data-ms-row]')?.remove(); break;
     case 'workout-edit': editingWorkout = id; ctx.refresh(); break;
     case 'workout-edit-cancel': editingWorkout = null; ctx.refresh(); break;
     case 'workout-delete': ctx.deleteWorkout(id); break;
@@ -1773,6 +1847,7 @@ function onChange(event) {
   if (!ctx) return;
   if (node.dataset.change === 'book-status') ctx.updateBook(node.dataset.id, { status: node.value });
   if (node.dataset.change === 'block-link') ctx.linkBlock(node.dataset.id, node.value || null);
+  if (node.dataset.change === 'roadmap-link-task' && node.value) ctx.linkBlock(node.value, node.dataset.id);
   if (node.dataset.change === 'wo-category') syncCategoryFields(node.closest('form'));
   if (node.dataset.change === 'recurrence-toggle') syncRecurrenceFields(node.closest('form'));
   if (node.dataset.change === 'bodyweight-toggle') syncWeightFields(node.closest('form'));
@@ -1806,14 +1881,24 @@ function onSubmit(event) {
     case 'roadmap-edit': {
       const original = ctx.getRoadmap(form.dataset.id);
       if (original) {
-        const milestones = original.milestones.map((ms) => ({
-          ...ms,
-          title: String(data.get(`ms_${ms.id}`) ?? ms.title).trim() || ms.title,
-          details: String(data.get(`md_${ms.id}`) ?? ms.details ?? '').trim(),
-          completed: data.get(`done_${ms.id}`) === '1'
-        }));
-        const extra = String(data.get('newMilestone') ?? '').trim();
-        if (extra) milestones.push({ id: `ms_${Date.now().toString(36)}`, title: extra, dueDate: null, completed: false, estimatedBlocks: 2 });
+        const milestones = [...form.querySelectorAll('[data-ms-row]')].map((row) => {
+          const existingId = row.dataset.msId || null;
+          const base = existingId ? (original.milestones.find((m) => m.id === existingId) || {}) : {};
+          const titleInput = row.querySelector('.ms-title');
+          const detailsInput = row.querySelector('.ms-details');
+          const dueInput = row.querySelector('.ms-due');
+          const estInput = row.querySelector('.ms-est');
+          const doneInput = row.querySelector('input[type="checkbox"]');
+          return {
+            ...base,
+            id: existingId || `ms_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`,
+            title: String(titleInput?.value || '').trim() || base.title || 'Untitled milestone',
+            details: String(detailsInput?.value || '').trim(),
+            dueDate: dueInput?.value || null,
+            estimatedBlocks: Math.max(0, Number(estInput?.value) || 0),
+            completed: Boolean(doneInput?.checked)
+          };
+        }).filter((m) => m.title);
         ctx.updateRoadmap(original.id, {
           title: String(data.get('title') ?? '').trim() || original.title,
           deadline: String(data.get('deadline') ?? '') || null,
@@ -1823,10 +1908,19 @@ function onSubmit(event) {
       editingRoadmap = null;
       break;
     }
+    case 'roadmap-new-task': {
+      const roadmap = ctx.getRoadmap(form.dataset.id);
+      ctx.addBlock({
+        title: get('title'), domain: roadmap?.domain || 'academics',
+        energyWindow: get('energyWindow') || 'steady', roadmapId: form.dataset.id
+      });
+      break;
+    }
     case 'roadmap-form':
       ctx.addRoadmap({
         title: get('title'), domain: get('domain'), deadline: get('deadline') || null,
-        milestones: get('milestones').split('\n').map((line) => line.trim()).filter(Boolean)
+        milestones: get('milestones').split('\n').map((line) => line.trim()).filter(Boolean),
+        generateBlocks: data.has('generateBlocks')
       });
       drafts.rmTitle = ''; drafts.rmMilestones = '';
       break;

@@ -455,6 +455,21 @@
 .milestone-list { display: flex; flex-direction: column; gap: 4px; margin: 7px 0; }
 .milestone-row { display: flex; align-items: center; gap: 6px; font-size: 10px; }
 .milestone-row.is-done span { text-decoration: line-through; color: var(--ink-muted); }
+.ms-rows { display: flex; flex-direction: column; gap: 4px; margin-bottom: 6px; }
+.milestone-edit-row { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.milestone-edit-row .ms-title { flex: 2 1 130px; min-width: 0; }
+.milestone-edit-row .ms-details { flex: 2 1 160px; min-width: 0; }
+.milestone-edit-row .ms-due { flex: 0 1 135px; }
+.milestone-edit-row .ms-est { flex: 0 1 52px; text-align: center; }
+.milestone-edit-row input { border: var(--border-thin); padding: 4px 5px; font-size: 10px; background: #fff; }
+.ms-done { display: inline-flex; align-items: center; gap: 4px; font-family: var(--font-mono); font-size: 8px; font-weight: 800; text-transform: uppercase; white-space: nowrap; }
+.ms-done input { width: 15px; height: 15px; accent-color: var(--accent-violet); margin: 0; }
+.roadmap-linked { margin-top: 10px; border-top: 2px dashed var(--ink-primary); padding-top: 8px; display: flex; flex-direction: column; gap: 6px; }
+.linked-row { display: flex; align-items: center; gap: 6px; border: 1px solid var(--ink-primary); background: var(--bg-sunk); padding: 4px 6px; font-size: 10px; }
+.linked-meta { font-size: 9px; color: var(--ink-muted); white-space: nowrap; }
+.linked-tools select { flex: 1; min-width: 0; border: var(--border-thin); padding: 5px; font-size: 10px; background: #fff; }
+.linked-new input { flex: 1; min-width: 0; border: var(--border-thin); padding: 5px; font-size: 10px; }
+.linked-new select { border: var(--border-thin); padding: 5px; font-size: 10px; }
 .milestone-check { width: 15px; height: 15px; border: 2px solid var(--ink-primary); background: #fff; padding: 0; flex: 0 0 15px; }
 .milestone-check.is-done { background: var(--accent-volt); }
 

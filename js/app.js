@@ -5,7 +5,7 @@
 
 import {
   init, getState, getConfig, saveConfig, subscribe, captureSnapshot, restoreSnapshot,
-  exportBackupJSON, importBackupJSON, uid, todayStr, upsert, removeRecord, getRecord,
+  exportBackupJSON, importBackupJSON, uid, todayStr, upsert, upsertMany, removeRecord, getRecord,
   batch, PROVIDERS, defaultDiscipline, addWorkoutCategory
 } from './store.js';
 import {
@@ -13,6 +13,7 @@ import {
   getDamage, predictDueAt, awardTrainingCompletion, awardBookCompletion, refundMissPenalty, deleteBlockWithRefund, deleteRoadmapWithCleanup
 } from './discipline.js';
 import { runAgentLoop } from './ai-adapter.js';
+import { buildMilestoneBlocks } from './tools.js';
 import { addBook, updateBook, addBookWithMetadata } from './books-api.js';
 import {
   configureFx, playClick, playUiTick, playChord, playBuzz, confettiBurst, blackholeEffect,
@@ -765,7 +766,7 @@ const ctx = {
       energyWindow: payload.energyWindow || 'steady',
       durationMinutes: Number(payload.durationMinutes) || 30,
       status: payload.domain === 'leisure' && getState().discipline.leisureLocked ? 'locked' : 'pending',
-      roadmapId: null,
+      roadmapId: payload.roadmapId || null,
       disciplineWeight: Number(payload.disciplineWeight) || 0,
       isRecoveryTask: false,
       order: count + 1,
@@ -784,10 +785,18 @@ const ctx = {
 
   addRoadmap: (payload) => withUndo(async () => {
     if (!payload.title) return;
-    const milestones = (payload.milestones || []).map((title, index) => ({
-      id: uid('ms'), title, dueDate: null, completed: false, estimatedBlocks: Math.max(1, 3 - (index % 2))
-    }));
-    await upsert('roadmaps', {
+    const milestones = (payload.milestones || []).map((item, index) => {
+      const obj = typeof item === 'string' ? { title: item } : (item || {});
+      return {
+        id: obj.id || uid('ms'),
+        title: obj.title || `Milestone ${index + 1}`,
+        details: obj.details || '',
+        dueDate: obj.dueDate || null,
+        completed: Boolean(obj.completed),
+        estimatedBlocks: Number(obj.estimatedBlocks) || Math.max(1, 3 - (index % 2))
+      };
+    });
+    const record = {
       id: uid('rm'),
       domain: payload.domain || 'academics',
       title: payload.title,
@@ -796,9 +805,28 @@ const ctx = {
       createdBy: 'manual',
       status: 'active',
       milestones
-    });
+    };
+    await upsert('roadmaps', record);
+    let generated = 0;
+    if (payload.generateBlocks) {
+      for (const milestone of milestones.filter((m) => !m.completed)) {
+        const blocks = buildMilestoneBlocks(record, milestone);
+        if (blocks.length) { await upsertMany('blocks', blocks); generated += blocks.length; }
+      }
+    }
     playChord();
-    toast(`${quip('update')} (PATH BUILT)`, 'good');
+    toast(`${quip('update')} (PATH BUILT${generated ? ` // ${generated} TASKS GENERATED` : ''})`, 'good');
+    return record;
+  }),
+  generateMilestoneTasks: (roadmapId, milestoneId) => withUndo(async () => {
+    const roadmap = getRecord('roadmaps', roadmapId);
+    const milestone = roadmap?.milestones.find((m) => m.id === milestoneId);
+    if (!roadmap || !milestone) return;
+    const blocks = buildMilestoneBlocks(roadmap, milestone);
+    if (blocks.length) await upsertMany('blocks', blocks);
+    playClick();
+    toast(`GENERATED ${blocks.length} LINKED TASKS // ${milestone.title}`, 'good');
+    return blocks.length;
   }),
   toggleMilestone: async (roadmapId, milestoneId) => {
     const roadmap = getRecord('roadmaps', roadmapId);
