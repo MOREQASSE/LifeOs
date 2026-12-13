@@ -380,6 +380,7 @@ function statusStrip(state, config) {
     </div>
     ${d.leisureLocked ? `<span class="lockout-badge" data-lockout>${ic('lock', 9)} LOCKED</span>` : ''}
     <div class="strip-actions">
+      <button class="strip-btn" data-action="tour" title="Replay tour">?</button>
       <button class="strip-btn" data-action="ui-mode" title="UI preview">${ic('monitor', 10)} ${config.uiMode === 'auto' ? 'AUTO' : config.uiMode.toUpperCase().slice(0, 3)}</button>
       <button class="strip-btn ${config.soundEnabled ? 'is-on' : ''}" data-action="sound">${ic(config.soundEnabled ? 'volume-2' : 'volume-x', 10)}</button>
     </div>
@@ -899,6 +900,7 @@ function onClick(event) {
     case 'annihilate': ctx.requestAnnihilation(); break;
     case 'undo': ctx.undo(); break;
     case 'redo': ctx.redo(); break;
+    case 'tour': ctx.startOnboarding(); break;
     case 'export': ctx.exportBackup(); break;
     case 'import': ctx.importBackup(); break;
     case 'block-complete': ctx.completeBlock(id); break;

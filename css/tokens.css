@@ -500,6 +500,36 @@ html[data-damage-level="severe"] .crack--mid,
 html[data-damage-level="severe"] .crack--high,
 html[data-damage-level="severe"] .crack--severe { opacity: .55; }
 
+/* ------------------------------- onboarding ------------------------------- */
+
+.onboarding-overlay { position: fixed; inset: 0; z-index: 9500; pointer-events: none; }
+.onboarding-target { box-shadow: 0 0 0 9999px rgba(13,13,13,.72), 0 0 0 4px var(--accent-volt) !important; outline: 3px solid var(--accent-volt); }
+.onboarding-panel {
+  position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%);
+  width: min(92vw, 540px); max-height: 62dvh; overflow-y: auto;
+  pointer-events: auto;
+  background: var(--bg-canvas); color: var(--ink-primary);
+  border: 4px solid var(--ink-primary); box-shadow: 8px 8px 0 var(--accent-crimson);
+  padding: 14px 16px 12px; z-index: 9002;
+  animation: onboardIn .26s cubic-bezier(.22,.61,.36,1);
+}
+@keyframes onboardIn { from { transform: translateX(-50%) translateY(18px); opacity: 0; } }
+.onboarding-panel__head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
+.onboarding-counter { font-family: var(--font-mono); font-size: 9px; font-weight: 800; letter-spacing: .12em; background: var(--ink-primary); color: var(--accent-volt); padding: 3px 7px; }
+.onboarding-title { font-family: var(--font-display); font-size: 19px; letter-spacing: -.02em; margin: 4px 0 8px; text-transform: uppercase; }
+.onboarding-body { font-size: 12px; line-height: 1.55; margin: 0 0 14px; }
+.onboarding-actions { display: flex; gap: 8px; }
+.onboarding-actions .btn { flex: 1 1 0; white-space: normal; text-align: center; line-height: 1.25; padding: 9px 8px; min-height: 40px; }
+.onboarding-panel__inner { will-change: transform, opacity; }
+.onboarding-actions .btn[disabled] { opacity: .4; pointer-events: none; }
+.onboarding-skip { display: block; width: 100%; margin-top: 10px; border: none; background: transparent; font-family: var(--font-mono); font-size: 8px; font-weight: 800; letter-spacing: .06em; color: var(--ink-muted); text-transform: uppercase; padding: 4px; }
+.onboarding-skip:hover { color: var(--accent-crimson); text-decoration: underline; }
+.onboarding-pulse { animation: onboardPulse .9s steps(2, end) infinite; }
+@keyframes onboardPulse { 50% { background: var(--accent-crimson); color: #fff; transform: scale(1.06); } }
+.onboarding-panel.is-positioned { transform: none; bottom: auto; width: min(92vw, 270px); }
+.onboarding-panel.is-top { top: 12px; bottom: auto; }
+@media (max-width: 860px) { .onboarding-panel { bottom: 78px; } }
+
 /* BYOK settings feedback + expand indicator */
 .summary-arrow { margin-left: 6px; font-family: var(--font-mono); font-size: 12px; line-height: 1; transition: transform .2s ease; }
 details[open] > summary .summary-arrow { transform: rotate(180deg); }

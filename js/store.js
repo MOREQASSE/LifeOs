@@ -65,6 +65,7 @@ export const DEFAULT_CONFIG = Object.freeze({
   missGraceMinutes: 30,
   missEscalationHours: 4,
   maxDailyEscalations: 3,
+  onboardingSeen: false,
   trainingMissStreak: 0,
   lastTrainingAuditDate: null,
   uiMode: 'auto',

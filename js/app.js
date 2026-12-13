@@ -160,6 +160,7 @@ async function annihilate() {
 
 function requestAnnihilation() {
   if (document.querySelector('.annihilate-modal')) return;
+  if (onboarding?.close) onboarding.close(false);
   const modal = document.createElement('div');
   modal.className = 'annihilate-modal';
   modal.innerHTML = `
@@ -235,6 +236,376 @@ function requestMissPass(blockId) {
   });
 }
 
+/* ------------------------------- onboarding ------------------------------- */
+
+const ONBOARDING_STEPS = {
+  desktop: [
+    {
+      target: '.deck-topbar',
+      title: 'WELCOME TO LifeOS',
+      body: 'Congratulations, you downloaded a personality. This tour explains your drill sergeant, accountant, and shame-on-demand interface. The sample tasks, books and workouts are training wheels. Try to keep up — the tour will not.'
+    },
+    {
+      target: '.energy-switch',
+      title: 'ENERGY, NOT CLOCKS',
+      body: 'Forget rigid schedules. Set your current energy: PEAK for heavy thinking and compound lifts, STEADY for structured work, LOW for maintenance. Matching blocks light up. Drag tasks between lanes later — yes, we will get there.'
+    },
+    {
+      target: '[data-region="mission"]',
+      title: 'CURRENT MISSION',
+      body: 'One block at a time, coward. COMPLETE it, DEFER it, or MISS it and accept the consequences. Missed cards get a LATE PASS button — half momentum, full sarcasm. The DELETE ALL button hiding down here ends this tour.'
+    },
+    {
+      target: '[data-region="timeline"]',
+      title: 'KANBAN OF REGRET',
+      body: 'Drag cards between PEAK, STEADY and LOW. The ghost lifts, siblings FLIP aside, drop to commit — one atomic, undoable move. The little P/S/L pips do the same job for people who fear commitment.'
+    },
+    {
+      target: '[data-region="rail-discipline"]',
+      title: 'THE LEDGER OF SHAME',
+      body: 'Points, streak, debt. Miss work past its due time (plus 30 minutes grace) and the app auto-misses you — even while closed — then escalates every 4 hours. Leisure locks until debt clears. As damage grows, green buttons BLEED red and the glass cracks. No, there is no calm mode. You asked for this.'
+    },
+    {
+      target: '[data-region="rail-momentum"]',
+      title: 'MOMENTUM = RECEIPTS',
+      body: 'Hover any bar to see exactly where every point came from — which task you ghosted, which exercise paid you, which book you actually finished. No mystery numbers. Your dignity may now be audited.'
+    },
+    {
+      target: '[data-region="rail-quick"]',
+      title: 'SHORTCUTS, GENIUS',
+      body: 'Quick Access tiles jump straight to Today, Paths, Split and Books. Because scrolling back and forth like a confused pigeon was apparently not a viable productivity system.'
+    },
+    {
+      target: '[data-region="rail-bodymap"]',
+      title: 'YOUR BODY, GRADED',
+      body: 'Front and back in one map. Colour runs red → orange → yellow → blue → green by training quality: sets, reps, weight — bodyweight counts as optimal load. Hover for the name pointer, tap a part to filter the split matrix. The head grades your mind: study blocks, finished books in full, books in progress at a quarter.'
+    },
+    {
+      target: '#ws-roadmaps',
+      title: 'PATHS ARE SKELETONS',
+      body: 'Roadmaps hold short milestones only. The detail lives in linked daily blocks — link any task to a path from its card dropdown, edit everything with the pencil, and let the AI generate decomposed daily tasks from milestone details. Paragraphs belong in novels, not roadmaps.'
+    },
+    {
+      target: '#ws-training',
+      title: 'SPLIT MATRIX',
+      body: 'Pick up to three muscles per exercise from the cascading dropdowns. Log a set and the card turns green for the day. Bodyweight is a checkbox beside Weight (Kg) in edit forms only — cards just read Body. Four-plus sets in a session gets the recovery warning, because junk volume is just cosplay.'
+    },
+    {
+      target: '#ws-books',
+      title: 'TYPE. CLICK. READ (MAYBE)',
+      body: 'Start typing a title and live matches appear below with covers — top four, real time, Arabic included. Click one and it saves with its cover. Finished books turn green, pay +1 momentum, and feed your reading axis and Mind score. Buying is not reading, genius.'
+    },
+    {
+      target: '[data-region="dock-switch"]',
+      title: 'TWO BRAINS',
+      body: 'AI COACH chats and executes. MANUAL ENTRY is instant quick-create for blocks, paths, lifts and books. Pick based on effort remaining, which we both know is a finite resource.'
+    },
+    {
+      target: '.dock-settings',
+      title: 'BYOK — BRING YOUR OWN KEY',
+      body: 'Everything AI lives behind this fold. BYOK means your keys stay in this browser only — never uploaded, never in backups. The default brain is Pollinations: free, keyless, zero setup, and roughly one reply per 45 seconds like a sloth with a modem. Which brings us to the upgrade menu.'
+    },
+    {
+      target: '.dock-settings__body',
+      openDetails: '.dock-settings',
+      title: 'PICK YOUR BRAIN',
+      body: 'Provider dropdown, then a model dropdown — no typing model names like a medieval scribe. Pollinations: openai-fast, free and slow. Recommended first: GROQ — free key, blazing fast, tool-capable models like openai/gpt-oss-120b. Gemini brings stable flash picks; OpenRouter has a live catalog refresh with hundreds of models. Paste key, hit TEST CONNECTION, watch the status line tell the truth, then SAVE.'
+    },
+    {
+      target: '.mission__nuke',
+      title: 'NOW. DELETE. EVERYTHING.',
+      body: 'Final exam: click DELETE ALL in the bottom-right of Current Mission. A blackhole will eat every task, workout, book and roadmap — plucked live from the UI. The confirmation will mock you either way. Undo exists if you wimp out. Click it, legend. Your real save file starts now.'
+    }
+  ],
+  mobile: [
+    {
+      target: '.status-strip',
+      title: 'WELCOME TO LifeOS',
+      body: 'Congratulations, you downloaded a personality. This pocket drill sergeant runs your tasks, training, reading and discipline. Sample life included. Try to keep up — the tour will not.'
+    },
+    {
+      target: '.energy-seg',
+      title: 'ENERGY, NOT CLOCKS',
+      body: 'Tap PEAK, STEADY or LOW to match your actual brain battery. Matching tasks highlight. No rigid timetable, no excuses about the 9 AM slot.'
+    },
+    {
+      target: '.hero-mission',
+      title: 'CURRENT MISSION',
+      body: 'Giant buttons for giant cowardice and giant wins. COMPLETE, REROUTE or MISS. Missed cards offer a LATE PASS — half momentum, full sarcasm. Your future DELETE ALL button lives here too.'
+    },
+    {
+      target: '.consequence-banner',
+      title: 'CONSEQUENCES, VISIBLE',
+      body: 'Debt locks leisure until core work or recovery tasks clear it. Miss past the due time and the app auto-misses you, escalates every 4 hours, and the green UI literally bleeds and cracks. There is no calm mode. You asked for this.'
+    },
+    {
+      target: '.thumb-bar',
+      title: 'THUMB HQ',
+      body: 'Bottom bar: Today, Paths (roadmaps you can edit and link tasks to), Gym/Books (multi-muscle exercises, green when logged today, live book search with covers), and AI Coach. Everything important is one thumb away.'
+    },
+    {
+      target: '.ai-fab',
+      title: 'AI COACH + MANUAL BUILD',
+      body: 'Tap AI for the slide-up coach. Switch at the top between AI COACH (plans, reroutes, logs, queues — full auto, undo-backed) and MANUAL BUILD (instant quick forms). BYOK settings sit BELOW the prompts — next step opens them for you, because apparently tapping is hard.'
+    },
+    {
+      target: '.ai-fab',
+      title: 'BYOK — BRING YOUR OWN KEY',
+      body: 'Your keys live only in this browser — never uploaded, never in backups. Default brain: Pollinations, free and keyless with zero setup, at roughly one reply per 45 seconds. Functional. Asthmatic. Next step: the upgrade menu.'
+    },
+    {
+      target: '.sheet-settings',
+      openSheet: true,
+      openDetails: '.sheet-settings',
+      title: 'PICK YOUR BRAIN',
+      body: 'Provider dropdown, then model dropdown — no typing names like a medieval scribe. Pollinations: openai-fast, free and slow. Recommended first: GROQ — free key, blazing fast, tool-capable (openai/gpt-oss-120b). Gemini for stable flash picks; OpenRouter with live catalog refresh. Paste key, TEST, SAVE. The status line does not lie — unlike your last excuses.'
+    },
+    {
+      target: '.hero-nuke',
+      title: 'NOW. DELETE. EVERYTHING.',
+      body: 'Final exam: tap DELETE ALL at the bottom-right of the mission card. A blackhole eats every task, workout, book and roadmap live from the UI. The confirmation mocks you both ways. Undo exists if you wimp out. Click it, legend — your real save starts now.'
+    }
+  ]
+};
+
+let onboarding = null;
+
+function clearOnboardingHighlight() {
+  if (!onboarding?.target) return;
+  const { element, prevPosition, prevZIndex } = onboarding.target;
+  element.classList.remove('onboarding-target');
+  element.style.position = prevPosition;
+  element.style.zIndex = prevZIndex;
+  onboarding.target = null;
+}
+
+function positionOnboardingPanel(target) {
+  const panel = onboarding?.panel;
+  if (!panel) return;
+  const prevRect = onboarding.hasPositioned ? panel.getBoundingClientRect() : null;
+  const flipFromPrev = () => {
+    if (!prevRect) return;
+    const next = panel.getBoundingClientRect();
+    const dx = Math.round(prevRect.left - next.left);
+    const dy = Math.round(prevRect.top - next.top);
+    if ((dx || dy) && panel.animate) {
+      panel.animate(
+        [{ transform: `translate(${dx}px, ${dy}px)` }, { transform: 'translate(0, 0)' }],
+        { duration: 320, easing: 'cubic-bezier(.22,.61,.36,1)' }
+      );
+    }
+  };
+  panel.classList.remove('is-positioned', 'is-top');
+  panel.style.left = '';
+  panel.style.top = '';
+  panel.style.width = '';
+  if (!target) return;
+
+  const rect = target.getBoundingClientRect();
+  const vw = window.innerWidth;
+  const vh = window.innerHeight;
+
+  if (activeMode === 'mobile') {
+    // Bottom sheet by default; flip to the top when it overlaps the target less there.
+    const ph = panel.offsetHeight;
+    const overlapAt = (top) => {
+      const oy = Math.max(0, Math.min(top + ph, rect.bottom) - Math.max(top, rect.top));
+      return oy * rect.width;
+    };
+    const topOverlap = overlapAt(12);
+    const bottomOverlap = overlapAt(vh - 78 - ph);
+    panel.classList.toggle('is-top', topOverlap < bottomOverlap);
+    flipFromPrev();
+    onboarding.hasPositioned = true;
+    return;
+  }
+
+  panel.classList.add('is-positioned');
+  const margin = 12;
+  const gap = 16;
+  const centerX = rect.left + rect.width / 2;
+  const centerY = rect.top + rect.height / 2;
+
+  // Prefer the widest comfortable panel that still clears the target entirely.
+  let best = null;
+  for (const width of [420, 360, 300, 270]) {
+    panel.style.width = `${width}px`;
+    const pw = panel.offsetWidth;
+    const ph = panel.offsetHeight;
+    const clampX = (x) => Math.max(margin, Math.min(Math.max(margin, vw - pw - margin), x));
+    const clampY = (y) => Math.max(margin, Math.min(Math.max(margin, vh - ph - margin), y));
+    const candidates = centerX < vw / 2
+      ? [
+        { x: rect.right + gap, y: centerY - ph / 2 },
+        { x: clampX(centerX - pw / 2), y: rect.bottom + gap },
+        { x: rect.left - pw - gap, y: centerY - ph / 2 },
+        { x: clampX(centerX - pw / 2), y: rect.top - ph - gap }
+      ]
+      : [
+        { x: rect.left - pw - gap, y: centerY - ph / 2 },
+        { x: clampX(centerX - pw / 2), y: rect.bottom + gap },
+        { x: rect.right + gap, y: centerY - ph / 2 },
+        { x: clampX(centerX - pw / 2), y: rect.top - ph - gap }
+      ];
+    const overlapArea = (x, y) => {
+      const ox = Math.max(0, Math.min(x + pw, rect.right) - Math.max(x, rect.left));
+      const oy = Math.max(0, Math.min(y + ph, rect.bottom) - Math.max(y, rect.top));
+      return ox * oy;
+    };
+    const scored = candidates.map((c) => ({ x: clampX(c.x), y: clampY(c.y), area: 0 }));
+    scored.forEach((c) => { c.area = overlapArea(c.x, c.y); });
+    const perfect = scored.find((c) => c.area === 0 &&
+      c.x >= margin && c.y >= margin && c.x + pw <= vw - margin && c.y + ph <= vh - margin);
+    const chosen = perfect || scored.reduce((a, b) => (b.area < a.area ? b : a), scored[0]);
+    if (!best || (chosen.area === 0 && best.area > 0) || (chosen.area > 0 && chosen.area < best.area)) {
+      best = { ...chosen, width };
+    }
+    if (perfect) break;
+  }
+  panel.style.width = `${best.width}px`;
+  panel.style.left = `${best.x}px`;
+  panel.style.top = `${best.y}px`;
+  flipFromPrev();
+  onboarding.hasPositioned = true;
+}
+
+function showOnboardingStep(index) {
+  const steps = ONBOARDING_STEPS[activeMode] || ONBOARDING_STEPS.desktop;
+  onboarding.index = Math.max(0, Math.min(index, steps.length - 1));
+  const step = steps[onboarding.index];
+  clearOnboardingHighlight();
+
+  if (step.openSheet) {
+    mobileUI.openSheet?.();
+    refresh();
+  }
+  if (step.openDetails) {
+    document.querySelector(step.openDetails)?.setAttribute('open', '');
+  }
+
+  const element = step.target ? document.querySelector(step.target) : null;
+  const isLast = onboarding.index === steps.length - 1;
+  if (element) {
+    const tall = element.getBoundingClientRect().height > window.innerHeight * 0.45;
+    const block = isLast ? 'center' : (activeMode === 'mobile' || tall ? 'start' : 'center');
+    element.scrollIntoView({ block, behavior: 'smooth' });
+    onboarding.target = {
+      element,
+      prevPosition: element.style.position,
+      prevZIndex: element.style.zIndex
+    };
+    if (getComputedStyle(element).position === 'static') element.style.position = 'relative';
+    element.style.zIndex = '9001';
+    element.classList.add('onboarding-target');
+  }
+
+  onboarding.title.textContent = step.title;
+  onboarding.body.textContent = step.body;
+  onboarding.counter.textContent = `STEP ${onboarding.index + 1} / ${steps.length}`;
+  onboarding.backBtn.disabled = onboarding.index === 0;
+  onboarding.nextBtn.textContent = onboarding.index === steps.length - 1
+    ? 'FINE. TAKE ME TO THE BUTTON'
+    : 'NEXT, OBVIOUSLY';
+  if (onboarding.panelInner && !onboarding.reducedMotion) {
+    const dir = onboarding.index >= (onboarding.prevIndex ?? 0) ? 1 : -1;
+    onboarding.panelInner.animate(
+      [
+        { opacity: 0, transform: `translateX(${dir * 18}px) translateY(6px)` },
+        { opacity: 1, transform: 'translateX(0) translateY(0)' }
+      ],
+      { duration: 260, easing: 'cubic-bezier(.22,.61,.36,1)' }
+    );
+  }
+  onboarding.prevIndex = onboarding.index;
+  // Position exactly once, after the smooth scroll settles — no retry wiggle.
+  const token = (onboarding.positionToken = (onboarding.positionToken || 0) + 1);
+  if (!element) { positionOnboardingPanel(null); return; }
+  let lastKey = '';
+  let stableFrames = 0;
+  let tries = 0;
+  const settleStart = performance.now();
+  const settle = () => {
+    if (!onboarding || onboarding.positionToken !== token) return;
+    const r = element.getBoundingClientRect();
+    const key = [r.left, r.top, r.width, r.height].map((v) => Math.round(v)).join(',');
+    if (key === lastKey) stableFrames += 1;
+    else { stableFrames = 0; lastKey = key; }
+    const settled = stableFrames >= 3 && performance.now() - settleStart > 420;
+    if (settled || ++tries > 70) {
+      positionOnboardingPanel(element);
+      return;
+    }
+    requestAnimationFrame(settle);
+  };
+  requestAnimationFrame(settle);
+}
+
+function startOnboarding() {
+  if (onboarding && onboarding.overlay?.isConnected) return;
+  onboarding = null;
+  const overlay = document.createElement('div');
+  overlay.className = 'onboarding-overlay';
+  overlay.innerHTML = `
+    <div class="onboarding-panel" role="dialog" aria-modal="true" aria-label="LifeOS onboarding">
+      <div class="onboarding-panel__inner">
+      <div class="onboarding-panel__head">
+        <span class="onboarding-counter">STEP 1 / 1</span>
+        <button class="btn btn--sm btn--icon onboarding-skip-x" title="Skip tour">✕</button>
+      </div>
+      <h2 class="onboarding-title"></h2>
+      <p class="onboarding-body"></p>
+      <div class="onboarding-actions">
+        <button class="btn onboarding-back">← BACK</button>
+        <button class="btn btn--primary onboarding-next">NEXT, OBVIOUSLY</button>
+      </div>
+      <button class="onboarding-skip">SKIP THE TOUR — I WAS BORN KNOWING EVERYTHING</button>
+      </div>
+    </div>`;
+  document.body.appendChild(overlay);
+
+  onboarding = {
+    overlay,
+    panel: overlay.querySelector('.onboarding-panel'),
+    panelInner: overlay.querySelector('.onboarding-panel__inner'),
+    index: 0,
+    target: null,
+    title: overlay.querySelector('.onboarding-title'),
+    body: overlay.querySelector('.onboarding-body'),
+    counter: overlay.querySelector('.onboarding-counter'),
+    backBtn: overlay.querySelector('.onboarding-back'),
+    nextBtn: overlay.querySelector('.onboarding-next')
+  };
+
+  const close = (pulseDeleteAll = false) => {
+    clearOnboardingHighlight();
+    overlay.remove();
+    onboarding = null;
+    try { saveConfig({ onboardingSeen: true }); } catch (_) { /* noop */ }
+    if (pulseDeleteAll) {
+      const nuke = document.querySelector('.mission__nuke, .hero-nuke');
+      if (nuke) {
+        nuke.scrollIntoView({ block: 'center', behavior: 'smooth' });
+        nuke.classList.add('onboarding-pulse');
+        setTimeout(() => nuke.classList.remove('onboarding-pulse'), 3600);
+      }
+    }
+    playUiTick();
+  };
+  onboarding.close = close;
+
+  onboarding.backBtn.addEventListener('click', () => showOnboardingStep(onboarding.index - 1));
+  onboarding.nextBtn.addEventListener('click', () => {
+    const steps = ONBOARDING_STEPS[activeMode] || ONBOARDING_STEPS.desktop;
+    if (onboarding.index >= steps.length - 1) close(true);
+    else showOnboardingStep(onboarding.index + 1);
+  });
+  overlay.querySelector('.onboarding-skip').addEventListener('click', () => close(false));
+  overlay.querySelector('.onboarding-skip-x').addEventListener('click', () => close(false));
+
+  playChord();
+  showOnboardingStep(0);
+}
+
 /* -------------------------------- actions --------------------------------- */
 
 async function withUndo(fn) {
@@ -255,6 +626,7 @@ const ctx = {
   getDraft: () => '',
 
   requestAnnihilation,
+  startOnboarding,
   requestMiss: requestMissPass,
   setEnergy: async (level) => { await setEnergy(level); },
   cycleUiMode: () => {
@@ -667,6 +1039,9 @@ async function boot() {
     applyDamage();
     handleDeepLink();
     runAudit();
+    if (!getConfig().onboardingSeen) {
+      setTimeout(() => startOnboarding(), 700);
+    }
 
     setInterval(() => { runAudit(); }, 60000);
     document.addEventListener('visibilitychange', () => {

@@ -814,6 +814,7 @@ function topbar(state, config) {
       <button class="btn" data-action="ui-mode" title="Preview toggle: ${esc(mode)}">${ic('monitor', 12)} UI: ${esc(mode.toUpperCase())}</button>
       <button class="btn ${config.soundEnabled ? 'is-on' : ''}" data-action="sound" title="Toggle audio">${ic(config.soundEnabled ? 'volume-2' : 'volume-x', 12)} SND</button>
       <button class="btn ${config.reducedMotion ? 'is-on' : ''}" data-action="motion" title="Toggle reduced motion">${ic('accessibility', 12)} MOTION</button>
+      <button class="btn" data-action="tour" title="Replay onboarding">${ic('graduation-cap', 12)} TOUR</button>
       <button class="btn" data-action="export">${ic('download', 12)} EXPORT</button>
       <button class="btn" data-action="import">${ic('upload', 12)} IMPORT</button>
     </div>
@@ -1666,6 +1667,7 @@ function onClick(event) {
     case 'ui-mode': ctx.cycleUiMode(); break;
     case 'sound': ctx.toggleSound(); break;
     case 'motion': ctx.toggleMotion(); break;
+    case 'tour': ctx.startOnboarding(); break;
     case 'export': ctx.exportBackup(); break;
     case 'import': ctx.importBackup(); break;
     case 'reroute': ctx.reroute(); break;
