@@ -37,28 +37,90 @@ let aiBusy = false;
 
 /* ----------------------------- undo manager ------------------------------- */
 
+const UNDO_STORAGE_KEY = 'lcc_undo_v1';
+const PERSISTED_UNDO_KEEP = 5;
+let mutationChain = Promise.resolve();
+
+function loadUndoStacks() {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(UNDO_STORAGE_KEY) || 'null');
+    if (!parsed) return;
+    const valid = (list) => Array.isArray(list)
+      ? list.filter((snap) => snap && typeof snap === 'object' && snap.state).slice(-MAX_UNDO)
+      : [];
+    undoStack = valid(parsed.undo);
+    redoStack = valid(parsed.redo);
+  } catch (_) { /* corrupted stacks start empty */ }
+}
+
+function persistUndoStacks() {
+  for (const keep of [PERSISTED_UNDO_KEEP, 3, 1]) {
+    try {
+      localStorage.setItem(UNDO_STORAGE_KEY, JSON.stringify({
+        undo: undoStack.slice(-keep),
+        redo: redoStack.slice(-keep)
+      }));
+      return;
+    } catch (_) { /* quota: retry with fewer snapshots */ }
+  }
+  try { localStorage.removeItem(UNDO_STORAGE_KEY); } catch (_) { /* noop */ }
+}
+
+loadUndoStacks();
+
 function pushUndo(snapshot = captureSnapshot()) {
   undoStack.push(snapshot);
   if (undoStack.length > MAX_UNDO) undoStack.shift();
   redoStack = [];
+  persistUndoStacks();
+}
+
+function enqueueMutation(fn) {
+  const run = mutationChain.then(fn);
+  mutationChain = run.catch(() => {});
+  return run;
 }
 
 async function undo() {
-  if (!undoStack.length) { toast('NOTHING TO UNDO', 'bad'); return; }
-  redoStack.push(captureSnapshot());
-  const snapshot = undoStack.pop();
-  await restoreSnapshot(snapshot);
-  playUiTick();
-  toastQuip('undo', 'good', 'UNDO COMPLETE');
+  return enqueueMutation(async () => {
+    if (!undoStack.length) { toast('NOTHING TO UNDO', 'bad'); return; }
+    const snapshot = undoStack[undoStack.length - 1];
+    const current = captureSnapshot();
+    try {
+      await restoreSnapshot(snapshot);
+    } catch (error) {
+      console.error('[LifeOS] undo restore failed', error);
+      toast('UNDO FAILED — SNAPSHOT KEPT', 'bad');
+      return;
+    }
+    undoStack.pop();
+    redoStack.push(current);
+    if (redoStack.length > MAX_UNDO) redoStack.shift();
+    persistUndoStacks();
+    playUiTick();
+    toastQuip('undo', 'good', 'UNDO COMPLETE');
+  });
 }
 
 async function redo() {
-  if (!redoStack.length) { toast('NOTHING TO REDO', 'bad'); return; }
-  undoStack.push(captureSnapshot());
-  const snapshot = redoStack.pop();
-  await restoreSnapshot(snapshot);
-  playUiTick();
-  toastQuip('undo', 'good', 'REDO COMPLETE');
+  return enqueueMutation(async () => {
+    if (!redoStack.length) { toast('NOTHING TO REDO', 'bad'); return; }
+    const snapshot = redoStack[redoStack.length - 1];
+    const current = captureSnapshot();
+    try {
+      await restoreSnapshot(snapshot);
+    } catch (error) {
+      console.error('[LifeOS] redo restore failed', error);
+      toast('REDO FAILED — SNAPSHOT KEPT', 'bad');
+      return;
+    }
+    redoStack.pop();
+    undoStack.push(current);
+    if (undoStack.length > MAX_UNDO) undoStack.shift();
+    persistUndoStacks();
+    playUiTick();
+    toastQuip('undo', 'good', 'REDO COMPLETE');
+  });
 }
 
 /* ------------------------------- UI router -------------------------------- */
@@ -102,8 +164,12 @@ function applyDamage() {
 }
 
 async function runAudit() {
-  await auditMisses();
-  await auditTrainingMisses();
+  const before = captureSnapshot();
+  const misses = await auditMisses();
+  const training = await auditTrainingMisses();
+  if (misses.marked.length || misses.escalated.length || training.audited?.length) {
+    pushUndo(before);
+  }
   applyDamage();
   refresh();
 }
@@ -609,9 +675,10 @@ function startOnboarding() {
 /* -------------------------------- actions --------------------------------- */
 
 async function withUndo(fn) {
-  pushUndo();
-  const result = await fn();
-  return result;
+  return enqueueMutation(async () => {
+    pushUndo();
+    return fn();
+  });
 }
 
 const ctx = {
