@@ -412,11 +412,13 @@
 .dock-settings > summary { cursor: pointer; list-style: none; display: flex; align-items: center; gap: 6px; padding: 8px 10px; font-family: var(--font-display); font-size: 10px; letter-spacing: .06em; text-transform: uppercase; }
 .dock-settings > summary::-webkit-details-marker { display: none; }
 .dock-settings[open] > summary { border-bottom: var(--border-thin); }
-.dock-settings__body { padding: 9px 10px 11px; display: flex; flex-direction: column; gap: 7px; }
+.dock-settings__body { padding: 9px 10px 11px; display: flex; flex-direction: column; gap: 7px; max-height: 42vh; overflow-y: auto; overscroll-behavior: contain; }
+.dock-settings { flex: 0 1 auto; min-height: 0; }
 .dock-settings .field input, .dock-settings .field select { font-size: 11px; padding: 5px 6px; }
 .dock-settings .grid-3 { display: grid; grid-template-columns: 1fr 1.2fr; gap: 6px; }
 
-.chat-log { flex: 1; padding: 10px; display: flex; flex-direction: column; gap: 9px; min-height: 120px; }
+.chat-log { flex: 1 1 auto; padding: 10px; display: flex; flex-direction: column; gap: 9px; min-height: 0; }
+.chat-form { flex: 0 0 auto; }
 .chat-msg { border: var(--border-thin); padding: 8px 9px; font-size: 11px; line-height: 1.45; max-width: 95%; box-shadow: var(--shadow-hard-sm); }
 .chat-msg--user { align-self: flex-end; background: var(--accent-volt); }
 .chat-msg--assistant { align-self: flex-start; background: #fff; }

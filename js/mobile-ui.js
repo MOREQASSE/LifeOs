@@ -721,7 +721,7 @@ function aiSheet(state, config) {
         </div>
         <div class="m-field span-2"><label>BYOK API key</label><input class="m-input" type="password" data-draft="mApiKey" value="${esc(config.apiKeys[config.provider] || '')}"></div>
         <div class="m-field span-2"><label>Google Books key (optional)</label><input class="m-input" type="password" data-draft="mGoogleKey" value="${esc(config.googleBooksKey || '')}"></div>
-        <div class="m-field span-2"><label><input type="checkbox" data-setting="autoMissEnabled" ${config.autoMissEnabled ? 'checked' : ''}> AUTO-MISS // 30 MIN GRACE</label></div>
+        <label class="auto-miss-row span-2"><input class="auto-miss-check" type="checkbox" data-setting="autoMissEnabled" ${config.autoMissEnabled ? 'checked' : ''}> AUTO-MISS // 30 MIN GRACE</label>
         <div class="m-field"><label>Grace min</label><input class="m-input" type="number" min="0" data-setting="missGraceMinutes" value="${config.missGraceMinutes}"></div>
         <div class="m-field"><label>Escalate h</label><input class="m-input" type="number" min="1" data-setting="missEscalationHours" value="${config.missEscalationHours}"></div>
         <div class="m-field"><label>Daily cap</label><input class="m-input" type="number" min="1" data-setting="maxDailyEscalations" value="${config.maxDailyEscalations}"></div>

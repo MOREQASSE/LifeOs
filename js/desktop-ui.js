@@ -1412,8 +1412,8 @@ function dock(state, config) {
         </div>
         <div class="field"><label>${PROVIDERS[config.provider]?.keyless ? 'API key — not needed for this provider' : 'BYOK API key (local only)'}</label><input type="password" data-draft="apiKey" placeholder="${PROVIDERS[config.provider]?.keyless ? 'no key required' : 'sk-...'}" value="${esc(config.apiKeys[config.provider] || '')}"></div>
         <div class="field"><label>Google Books key (optional)</label><input type="password" data-draft="googleKey" value="${esc(config.googleBooksKey || '')}"></div>
-        <div class="field"><label><input type="checkbox" data-setting="autoMissEnabled" ${config.autoMissEnabled ? 'checked' : ''}> AUTO-MISS // 30 MIN GRACE</label></div>
-        <div class="form-row">
+        <label class="auto-miss-row"><input class="auto-miss-check" type="checkbox" data-setting="autoMissEnabled" ${config.autoMissEnabled ? 'checked' : ''}> AUTO-MISS // 30 MIN GRACE</label>
+        <div class="settings-grid-3">
           <div class="field"><label>Grace min</label><input type="number" min="0" data-setting="missGraceMinutes" value="${config.missGraceMinutes}"></div>
           <div class="field"><label>Escalate h</label><input type="number" min="1" data-setting="missEscalationHours" value="${config.missEscalationHours}"></div>
           <div class="field"><label>Daily cap</label><input type="number" min="1" data-setting="maxDailyEscalations" value="${config.maxDailyEscalations}"></div>

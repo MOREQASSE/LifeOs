@@ -208,6 +208,9 @@ a { color: inherit; }
 .weight-field.is-bodyweight .kg-input { display: none; }
 .weight-field.is-bodyweight .bw-value { display: block; }
 .bw-check { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; font-family: var(--font-mono); font-size: 9px; font-weight: 800; text-transform: uppercase; color: var(--ink-secondary); }
+.auto-miss-row { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; font-family: var(--font-mono); font-size: 10px; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; color: var(--ink-primary); padding: 2px 0; }
+.auto-miss-check { width: 16px; height: 16px; flex: 0 0 16px; accent-color: var(--accent-violet); margin: 0; cursor: pointer; }
+.settings-grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
 .bw-check input { position: absolute; opacity: 0; width: 1px; height: 1px; }
 .bw-check__box { display: inline-grid; width: 18px; height: 18px; place-items: center; border: 2px solid var(--ink-primary); background: #fff; color: transparent; box-shadow: 1px 1px 0 var(--ink-primary); flex: 0 0 18px; }
 .bw-check input:checked + .bw-check__box { background: var(--accent-volt); color: var(--ink-primary); }
