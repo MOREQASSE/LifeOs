@@ -384,12 +384,25 @@ export function toastQuip(key, kind = '', fallback = '') {
   toast(quip(key, fallback), kind);
 }
 
+function ensureCoachRegion() {
+  let region = document.getElementById('coach-region');
+  if (region) return region;
+  region = document.createElement('div');
+  region.id = 'coach-region';
+  region.setAttribute('aria-live', 'polite');
+  // Critical layout inline so the notices survive cosmetic-filter tampering
+  // and stale stylesheets in privacy-hardened browsers (e.g. Brave Shields).
+  region.style.cssText = 'position:fixed;bottom:18px;left:50%;transform:translateX(-50%);z-index:10000;display:flex;flex-direction:column;gap:8px;align-items:center;pointer-events:none;';
+  document.body.appendChild(region);
+  return region;
+}
+
 export function toast(message, kind = '') {
-  const region = document.getElementById('toast-region');
-  if (!region) return;
+  const region = ensureCoachRegion();
   const node = document.createElement('div');
-  node.className = `toast ${kind ? `toast--${kind}` : ''}`.trim();
+  node.className = `coach-notice ${kind ? `coach-notice--${kind}` : ''}`.trim();
   node.textContent = message;
+  node.style.cssText = 'opacity:1;visibility:visible;';
   region.appendChild(node);
   while (region.children.length > 3) region.firstElementChild?.remove();
   const ttl = kind === 'bad' ? 6000 : 4000;

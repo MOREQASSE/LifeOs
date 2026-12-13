@@ -1,6 +1,6 @@
 /* LifeOS Service Worker — Cache-First app shell + Stale-While-Revalidate assets. */
-const SHELL_CACHE = 'lifeos-shell-v1';
-const RUNTIME_CACHE = 'lifeos-runtime-v1';
+const SHELL_CACHE = 'lifeos-shell-v2';
+const RUNTIME_CACHE = 'lifeos-runtime-v2';
 
 const PRECACHE = [
   './',

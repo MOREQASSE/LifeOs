@@ -302,8 +302,8 @@ form.is-weekly .btn[type="submit"] { flex: 1 1 100%; transition: flex-grow .25s 
 .domain-leisure { background: var(--domain-leisure); }
 
 /* Toasts */
-#toast-region { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); z-index: var(--z-toast); display: flex; flex-direction: column; gap: 8px; align-items: center; pointer-events: none; }
-.toast {
+#coach-region { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); z-index: var(--z-toast); display: flex; flex-direction: column; gap: 8px; align-items: center; pointer-events: none; }
+.coach-notice {
   border: var(--border-thick);
   box-shadow: var(--shadow-hard);
   background: var(--ink-primary);
@@ -316,8 +316,8 @@ form.is-weekly .btn[type="submit"] { flex: 1 1 100%; transition: flex-grow .25s 
   text-align: center;
   animation: toastIn .18s steps(3, end);
 }
-.toast--good { background: var(--accent-volt); color: var(--ink-primary); }
-.toast--bad { background: var(--accent-crimson); }
+.coach-notice--good { background: var(--accent-volt); color: var(--ink-primary); }
+.coach-notice--bad { background: var(--accent-crimson); }
 @keyframes toastIn { from { transform: translateY(14px); opacity: 0; } }
 
 /* FX helper classes */
@@ -401,7 +401,7 @@ form.is-weekly .btn[type="submit"] { flex: 1 1 100%; transition: flex-grow .25s 
 
 .btn--primary, .chip--volt, .giant-btn--go, .tap-btn:not(.tap-btn--miss),
 .brand-mark, .score-hero__icon, .quick-tile:hover, .consequence-banner.is-open,
-.toast--good, .sheet-switch button.is-active, .dock-switch button.is-active,
+.coach-notice--good, .sheet-switch button.is-active, .dock-switch button.is-active,
 .gym-tab.is-active, .thumb-btn.is-active, .category-chip.is-active,
 .tab-btn.is-active, .energy-pip.is-on[data-value="steady"] {
   position: relative;
@@ -409,7 +409,7 @@ form.is-weekly .btn[type="submit"] { flex: 1 1 100%; transition: flex-grow .25s 
 }
 .btn--primary::before, .chip--volt::before, .giant-btn--go::before,
 .tap-btn:not(.tap-btn--miss)::before, .brand-mark::before, .score-hero__icon::before,
-.quick-tile:hover::before, .consequence-banner.is-open::before, .toast--good::before,
+.quick-tile:hover::before, .consequence-banner.is-open::before, .coach-notice--good::before,
 .sheet-switch button.is-active::before, .dock-switch button.is-active::before,
 .gym-tab.is-active::before, .thumb-btn.is-active::before, .category-chip.is-active::before,
 .tab-btn.is-active::before, .energy-pip.is-on[data-value="steady"]::before {
@@ -431,7 +431,7 @@ form.is-weekly .btn[type="submit"] { flex: 1 1 100%; transition: flex-grow .25s 
 }
 .btn--primary::after, .chip--volt::after, .giant-btn--go::after,
 .tap-btn:not(.tap-btn--miss)::after, .brand-mark::after, .score-hero__icon::after,
-.quick-tile:hover::after, .consequence-banner.is-open::after, .toast--good::after,
+.quick-tile:hover::after, .consequence-banner.is-open::after, .coach-notice--good::after,
 .sheet-switch button.is-active::after, .dock-switch button.is-active::after,
 .gym-tab.is-active::after, .thumb-btn.is-active::after, .category-chip.is-active::after,
 .tab-btn.is-active::after, .energy-pip.is-on[data-value="steady"]::after {
@@ -462,7 +462,7 @@ html[data-damage-level="high"] .tap-btn:not(.tap-btn--miss),
 html[data-damage-level="high"] .brand-mark,
 html[data-damage-level="high"] .score-hero__icon,
 html[data-damage-level="high"] .consequence-banner.is-open,
-html[data-damage-level="high"] .toast--good,
+html[data-damage-level="high"] .coach-notice--good,
 html[data-damage-level="high"] .sheet-switch button.is-active,
 html[data-damage-level="high"] .dock-switch button.is-active,
 html[data-damage-level="high"] .gym-tab.is-active,
@@ -476,7 +476,7 @@ html[data-damage-level="severe"] .tap-btn:not(.tap-btn--miss),
 html[data-damage-level="severe"] .brand-mark,
 html[data-damage-level="severe"] .score-hero__icon,
 html[data-damage-level="severe"] .consequence-banner.is-open,
-html[data-damage-level="severe"] .toast--good,
+html[data-damage-level="severe"] .coach-notice--good,
 html[data-damage-level="severe"] .sheet-switch button.is-active,
 html[data-damage-level="severe"] .dock-switch button.is-active,
 html[data-damage-level="severe"] .gym-tab.is-active,
