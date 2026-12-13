@@ -368,6 +368,11 @@
 
 .lane-add { border: 2px dashed var(--ink-muted); background: transparent; padding: 5px; font-family: var(--font-mono); font-size: 9px; text-transform: uppercase; }
 .lane-add:hover { border-color: var(--ink-primary); background: var(--accent-volt); }
+.lane-flash { animation: laneFlash 1.6s cubic-bezier(.22,.61,.36,1); }
+@keyframes laneFlash {
+  0%, 100% { box-shadow: var(--shadow-hard); }
+  25%, 65% { box-shadow: 0 0 0 5px var(--accent-volt), var(--shadow-hard-lg); }
+}
 
 #today-section, #ws-roadmaps, #ws-training, #ws-books { scroll-margin-top: 80px; }
 .workspace { border-top: 3px solid var(--ink-primary); padding-top: 10px; }

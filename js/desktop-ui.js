@@ -1693,7 +1693,27 @@ function onClick(event) {
       }
       break;
     }
-    case 'lane-add': addEnergy = value; ctx.refresh(); break;
+    case 'lane-add': {
+      addEnergy = value;
+      ctx.refresh();
+      const form = root.querySelector('form[data-form="add-block"]');
+      const energySelect = form?.querySelector('select[name="energyWindow"]');
+      if (energySelect) energySelect.value = value;
+      form?.classList.add('lane-flash');
+      setTimeout(() => form?.classList.remove('lane-flash'), 1600);
+      // Delay past the view updater's deferred scroll-restore, which would
+      // otherwise cancel this smooth scroll on the next tick.
+      setTimeout(() => {
+        const currentForm = root.querySelector('form[data-form="add-block"]');
+        const center = root.querySelector('.center');
+        if (currentForm && center) {
+          const delta = currentForm.getBoundingClientRect().top - center.getBoundingClientRect().top - 110;
+          center.scrollTo({ top: center.scrollTop + delta, behavior: 'smooth' });
+        }
+        setTimeout(() => currentForm?.querySelector('input[name="title"]')?.focus({ preventScroll: true }), 620);
+      }, 80);
+      break;
+    }
     case 'category-filter': {
       activeCategory = value;
       const state = getState();

@@ -356,7 +356,14 @@ async function rolloverToday() {
       if (block.date !== latest) return false;
       const recurrence = block.recurrence || 'once';
       if (recurrence === 'daily') return true;
-      if (recurrence === 'weekly') return weekKey(latest) !== weekKey(today);
+      if (recurrence === 'weekly') {
+        const days = Array.isArray(block.weekDays) ? block.weekDays : [];
+        if (days.length) {
+          const todayIndex = (new Date(`${today}T00:00:00`).getDay() + 6) % 7;
+          return days.includes(todayIndex);
+        }
+        return weekKey(latest) !== weekKey(today);
+      }
       // One-time tasks only survive if still pending/active. Completed and
       // missed one-offs are finished — they must not come back as new work.
       return recurrence === 'once' && ['pending', 'active'].includes(block.status);

@@ -276,8 +276,29 @@ export async function applyDisciplineAction(args = {}) {
 }
 
 /** Infer a due time from the user's real completion rhythm for this energy tier. */
+/** Recurring tasks have no clock time: they mature at 23:30 on their day. */
+export function recurringMissAt(block, graceMs) {
+  const recurrence = block.recurrence || 'once';
+  if (recurrence !== 'daily' && recurrence !== 'weekly') return null;
+  if (recurrence === 'weekly' && Array.isArray(block.weekDays) && block.weekDays.length) {
+    const weekday = (new Date(`${block.date}T00:00:00`).getDay() + 6) % 7;
+    if (!block.weekDays.includes(weekday)) return null;
+  }
+  return new Date(`${block.date}T23:30:00`).getTime() + graceMs;
+}
+
+function effectiveMissAt(block, graceMs) {
+  const recurring = recurringMissAt(block, graceMs);
+  if (recurring !== null || (block.recurrence === 'daily' || block.recurrence === 'weekly')) return recurring;
+  const due = new Date(block.dueAt || predictDueAt(block)).getTime();
+  return Number.isNaN(due) ? null : due + graceMs;
+}
+
 export function predictDueAt(block) {
   if (block.dueAt) return block.dueAt;
+  if (block.recurrence === 'daily' || block.recurrence === 'weekly') {
+    return new Date(`${block.date}T23:30:00`).toISOString();
+  }
   const state = getState();
   const related = state.discipline.ledger
     .filter((item) => item.blockId && /completed/i.test(item.reason))
@@ -302,6 +323,19 @@ export function predictDueAt(block) {
   return date.toISOString();
 }
 
+/** Self-healing invariant: while leisure is locked, today's leisure blocks must be locked. */
+export async function enforceLeisureLock() {
+  if (!getState().discipline.leisureLocked) return [];
+  const today = todayStr();
+  const offenders = getState().blocks.filter((block) =>
+    block.date === today && block.domain === 'leisure' &&
+    ['pending', 'active'].includes(block.status));
+  if (offenders.length) {
+    await upsertMany('blocks', offenders.map((block) => ({ ...block, status: 'locked' })));
+  }
+  return offenders.map((block) => block.id);
+}
+
 /** Catch-up audit: auto-miss overdue work and escalate unresolved misses. */
 export async function auditMisses() {
   const config = getConfig();
@@ -315,6 +349,8 @@ export async function auditMisses() {
     .filter((block) => ['pending', 'active'].includes(block.status) && !block.dueAt)
     .map((block) => ({ ...block, dueAt: predictDueAt(block) }));
   if (inferred.length) await upsertMany('blocks', inferred);
+
+  await enforceLeisureLock();
 
   // Dynamic deadline: a missed one-time task postponed into the future is no longer missed.
   const resurrectSources = getState().blocks
@@ -330,8 +366,8 @@ export async function auditMisses() {
 
   for (const block of getState().blocks) {
     if (!['pending', 'active'].includes(block.status)) continue;
-    const due = new Date(block.dueAt || predictDueAt(block)).getTime() + grace;
-    if (now > due) {
+    const due = effectiveMissAt(block, grace);
+    if (due !== null && now > due) {
       try {
         await markMissed(block.id, 'AUTO-MISS // predicted deadline passed');
         marked.push(block.id);
@@ -350,7 +386,8 @@ export async function auditMisses() {
     if (block.status !== 'missed' || dailyEscalations >= cap) continue;
     const level = (Number(block.missLevel) || 0) + 1;
     if (level > cap) continue;
-    const due = new Date(block.dueAt || predictDueAt(block)).getTime() + grace;
+    const due = effectiveMissAt(block, grace);
+    if (due === null) continue;
     const threshold = due + level * (Number(config.missEscalationHours) || 4) * 3600000;
     if (now < threshold) continue;
     const penalty = Math.max(5, Math.round((Number(block.disciplineWeight) || 10) * 0.4));
@@ -505,8 +542,10 @@ export function getDamage() {
   const grace = (Number(config.missGraceMinutes) || 30) * 60000;
   let overdue = 0;
   for (const block of state.blocks) {
-    if (block.status !== 'missed' || !block.dueAt) continue;
-    overdue += Math.max(0, now - new Date(block.dueAt).getTime() - grace) / 3600000;
+    if (block.status !== 'missed') continue;
+    const due = effectiveMissAt(block, grace);
+    if (due === null) continue;
+    overdue += Math.max(0, now - due) / 3600000;
   }
   const escalations = state.discipline.ledger.filter((item) =>
     /AUTO-ESCALATION/.test(item.reason) &&

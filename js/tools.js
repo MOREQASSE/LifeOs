@@ -348,7 +348,9 @@ async function manageTodayBlocks(args = {}) {
           domain: [...DOMAINS, 'leisure'].includes(payload.domain) ? payload.domain : 'academics',
           energyWindow: ENERGY.includes(payload.energyWindow) ? payload.energyWindow : 'steady',
           durationMinutes: Number(payload.durationMinutes) || 30,
-          status: payload.status || 'pending',
+          status: (payload.domain === 'leisure' && getState().discipline.leisureLocked)
+            ? 'locked'
+            : (payload.status || 'pending'),
           roadmapId: payload.roadmapId || null,
           disciplineWeight: Number(payload.disciplineWeight) ?? 10,
           isRecoveryTask: Boolean(payload.isRecoveryTask),

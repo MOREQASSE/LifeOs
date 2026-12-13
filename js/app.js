@@ -697,7 +697,7 @@ const ctx = {
       domain: payload.domain || 'academics',
       energyWindow: payload.energyWindow || 'steady',
       durationMinutes: Number(payload.durationMinutes) || 30,
-      status: 'pending',
+      status: payload.domain === 'leisure' && getState().discipline.leisureLocked ? 'locked' : 'pending',
       roadmapId: null,
       disciplineWeight: Number(payload.disciplineWeight) || 0,
       isRecoveryTask: false,
