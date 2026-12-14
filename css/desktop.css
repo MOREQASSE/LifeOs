@@ -383,7 +383,7 @@
 .dock-switch button { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 5px; border: none; border-right: var(--border-thin); background: var(--bg-sunk); padding: 8px 4px; font-family: var(--font-display); font-size: 9px; letter-spacing: .06em; text-transform: uppercase; }
 .dock-switch button:last-child { border-right: none; }
 .dock-switch button.is-active { background: var(--accent-volt); }
-.dock-manual { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 9px; display: flex; flex-direction: column; gap: 8px; }
+.dock-manual { flex: 1 1 0%; min-height: 0; overflow-y: auto; padding: 9px; display: flex; flex-direction: column; gap: 8px; }
 .dock-form { display: flex; flex-direction: column; gap: 6px; border: var(--border-thin); background: #fff; box-shadow: var(--shadow-hard-sm); padding: 8px; }
 .dock-form__head { display: flex; align-items: center; gap: 5px; font-family: var(--font-display); font-size: 10px; letter-spacing: .05em; }
 .dock-form input, .dock-form select { width: 100%; border: var(--border-thin); background: #fff; padding: 6px; font-size: 11px; border-radius: 0; }
@@ -439,21 +439,20 @@
   background: var(--bg-panel);
   overflow: hidden;
 }
-.dock-body { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+.dock-body { flex: 1 1 0%; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
 .status-stack { display: flex; flex-direction: column; gap: 10px; }
 .dock-head { background: var(--ink-primary); color: #fff; padding: 10px 12px; display: flex; align-items: center; justify-content: space-between; }
 .dock-head h2 { font-family: var(--font-display); font-size: 13px; letter-spacing: .08em; margin: 0; }
 .dock-head .chip { border-color: #fff; background: var(--accent-volt); color: var(--ink-primary); }
-.dock-settings { flex: 0 0 auto; border-bottom: var(--border-thin); background: var(--bg-sunk); }
+.dock-settings { flex: 0 0 auto; position: relative; z-index: 5; border-bottom: var(--border-thin); background: var(--bg-sunk); }
 .dock-settings > summary { cursor: pointer; list-style: none; display: flex; align-items: center; gap: 6px; padding: 8px 10px; font-family: var(--font-display); font-size: 10px; letter-spacing: .06em; text-transform: uppercase; }
 .dock-settings > summary::-webkit-details-marker { display: none; }
 .dock-settings[open] > summary { border-bottom: var(--border-thin); }
-.dock-settings__body { padding: 9px 10px 11px; display: flex; flex-direction: column; gap: 7px; max-height: 42vh; overflow-y: auto; overscroll-behavior: contain; }
-.dock-settings { flex: 0 1 auto; min-height: 0; }
+.dock-settings__body { padding: 9px 10px 11px; display: flex; flex-direction: column; gap: 7px; max-height: 32vh; overflow-y: auto; overscroll-behavior: contain; }
 .dock-settings .field input, .dock-settings .field select { font-size: 11px; padding: 5px 6px; }
 .dock-settings .grid-3 { display: grid; grid-template-columns: 1fr 1.2fr; gap: 6px; }
 
-.chat-log { flex: 1 1 auto; padding: 10px; display: flex; flex-direction: column; gap: 9px; min-height: 0; }
+.chat-log { flex: 1 1 0%; padding: 10px; display: flex; flex-direction: column; gap: 9px; min-height: 0; }
 .chat-form { flex: 0 0 auto; }
 .chat-msg { border: var(--border-thin); padding: 8px 9px; font-size: 11px; line-height: 1.45; max-width: 95%; box-shadow: var(--shadow-hard-sm); }
 .chat-msg--user { align-self: flex-end; background: var(--accent-volt); }
