@@ -23,6 +23,9 @@ let editingRoadmap = null;
 let editingBlock = null;
 let editingWorkout = null;
 let editingBook = null;
+let graveyardEditing = null;
+let graveyardShown = 5;
+let graveyardObserver = null;
 let addEnergy = 'peak';
 let dockView = 'ai';
 let charts = [];
@@ -1345,6 +1348,86 @@ function renderTraining(state) {
     <div class="workout-grid">${renderWorkoutGrid(state)}</div>`;
 }
 
+function pastBlocks(state) {
+  const today = todayStr();
+  return state.blocks
+    .filter((block) => block.date < today)
+    .sort((a, b) => b.date.localeCompare(a.date) || (a.order ?? 99) - (b.order ?? 99));
+}
+
+function renderGraveyard(state) {
+  const buried = pastBlocks(state);
+  const shown = buried.slice(0, graveyardShown);
+  const tomb = (block) => {
+    if (graveyardEditing === block.id) {
+      return `<article class="tomb tomb--editing">
+        <form class="entity-edit" data-form="graveyard-edit" data-id="${esc(block.id)}">
+          <div class="field"><label>Title</label><input name="title" value="${esc(block.title)}"></div>
+          <div class="form-row">
+            <div class="field"><label>Domain</label><select name="domain">${DOMAINS.map((d) => `<option value="${d}" ${block.domain === d ? 'selected' : ''}>${d}</option>`).join('')}</select></div>
+            <div class="field"><label>Energy</label><select name="energyWindow">${ENERGIES.map((e) => `<option value="${e}" ${block.energyWindow === e ? 'selected' : ''}>${e}</option>`).join('')}</select></div>
+          </div>
+          <div class="form-row">
+            <div class="field"><label>Date</label><input name="date" type="date" value="${esc(block.date)}"></div>
+            <div class="field"><label>Due</label><input name="dueAt" type="datetime-local" value="${esc(toLocalInput(block.dueAt))}"></div>
+          </div>
+          <div class="form-row">
+            <div class="field"><label>Minutes</label><input name="durationMinutes" type="number" value="${block.durationMinutes || 30}"></div>
+            <div class="field"><label>Weight</label><input name="disciplineWeight" type="number" value="${block.disciplineWeight || 0}"></div>
+            <div class="field"><label>Recurrence</label>${recurrenceSelect(block.recurrence || 'once')}</div>
+          </div>
+          <div class="row"><button class="btn btn--sm btn--primary" type="submit">${ic('save', 11)} SAVE</button><button type="button" class="btn btn--sm" data-action="graveyard-edit-cancel">CANCEL</button></div>
+        </form>
+      </article>`;
+    }
+    const statusIcon = block.status === 'completed' ? 'check' : block.status === 'missed' ? 'x' : 'ghost';
+    return `<article class="tomb tomb--${esc(block.status)}">
+      <span class="tomb__rip">RIP</span>
+      <div class="tomb__icon">${ic(statusIcon, 16)}</div>
+      <h4 class="tomb__title">${esc(block.title)}</h4>
+      <div class="tomb__meta">${ic('calendar-days', 10)} ${esc(block.date)} · ${ic(DOMAIN_ICONS[block.domain] || 'circle', 10)} ${esc(block.domain.toUpperCase())} · ${ic('clock-3', 10)} ${block.durationMinutes || 30}m</div>
+      <div class="tomb__actions">
+        ${block.status === 'missed'
+          ? `<button class="icon-btn icon-btn--bad" data-action="block-miss" data-id="${esc(block.id)}" title="Late pass">${ic('circle-x', 13)}</button>`
+          : block.status !== 'completed'
+            ? `<button class="icon-btn icon-btn--go" data-action="block-complete" data-id="${esc(block.id)}" title="Complete (late)">${ic('check', 13)}</button>
+               <button class="icon-btn icon-btn--bad" data-action="block-missed-direct" data-id="${esc(block.id)}" title="Mark missed">${ic('x', 13)}</button>`
+            : `<span class="chip chip--muted">${ic('check', 9)} DONE</span>`}
+        <button class="icon-btn" data-action="graveyard-revive" data-id="${esc(block.id)}" title="Revive to today">${ic('rotate-ccw', 13)}</button>
+        <button class="icon-btn" data-action="graveyard-edit" data-id="${esc(block.id)}" title="Edit">${ic('pencil', 12)}</button>
+        <button class="icon-btn" data-action="block-delete" data-id="${esc(block.id)}" title="Delete forever">${ic('trash-2', 13)}</button>
+      </div>
+    </article>`;
+  };
+
+  return `<section class="graveyard">
+    <div class="graveyard__head">
+      <span class="graveyard__title">${ic('skull', 14)} TASK GRAVEYARD</span>
+      <span class="section-count">${buried.length} BURIED</span>
+    </div>
+    ${buried.length ? `
+      <div class="tomb-list">${shown.map(tomb).join('')}</div>
+      ${shown.length < buried.length
+        ? '<div class="tomb-sentinel" data-graveyard-sentinel><span>Digging…</span></div>'
+        : '<div class="tomb-end">☠</div>'}
+    ` : '<div class="empty-state">Nothing buried yet. Suspiciously clean.</div>'}
+  </section>`;
+}
+
+function observeGraveyard() {
+  graveyardObserver?.disconnect();
+  graveyardObserver = null;
+  const sentinel = root?.querySelector('[data-graveyard-sentinel]');
+  if (!sentinel || typeof IntersectionObserver === 'undefined') return;
+  graveyardObserver = new IntersectionObserver((entries) => {
+    if (entries.some((entry) => entry.isIntersecting)) {
+      graveyardShown += 5;
+      ctx?.refresh();
+    }
+  }, { root: root.querySelector('.center'), threshold: 0.1 });
+  graveyardObserver.observe(sentinel);
+}
+
 function renderBooks(state) {
   return `
     <form class="form-row" data-form="book-form" style="margin-bottom:12px">
@@ -1354,6 +1437,7 @@ function renderBooks(state) {
     </form>
     <div class="book-list">
       ${state.books.length ? state.books.map((book) => editingBook === book.id ? `
+
         <article class="book-card is-editing">
           <form class="entity-edit" data-form="book-edit" data-id="${esc(book.id)}">
             <div class="field"><label>Title</label><input name="title" value="${esc(book.title)}"></div>
@@ -1387,7 +1471,8 @@ function renderBooks(state) {
             </div>
           </div>
         </article>`).join('') : '<div class="empty-state">Reading queue empty. That is suspicious.</div>'}
-    </div>`;
+    </div>
+    ${renderGraveyard(state)}`;
 }
 
 function dock(state, config) {
@@ -1545,7 +1630,23 @@ function drawCharts(state) {
             external: (context) => {
               const tip = document.getElementById('momentum-tooltip');
               const { chart, tooltip } = context;
-              if (!tip || !tooltip.dataPoints?.length) { if (tip) tip.hidden = true; return; }
+              // Sticky tooltip: hovering away does NOT dismiss it — only a click
+              // anywhere outside the chart (or Escape) closes the detail view.
+              if (!tip || !tooltip.dataPoints?.length) return;
+              if (!document._momentumTipBound) {
+                document._momentumTipBound = true;
+                document.addEventListener('pointerdown', (event) => {
+                  const current = document.getElementById('momentum-tooltip');
+                  if (!current || current.hidden) return;
+                  if (event.target.closest?.('#momentum-chart')) return;
+                  current.hidden = true;
+                });
+                document.addEventListener('keydown', (event) => {
+                  if (event.key !== 'Escape') return;
+                  const current = document.getElementById('momentum-tooltip');
+                  if (current) current.hidden = true;
+                });
+              }
               const index = tooltip.dataPoints[0].dataIndex;
               const day = days[index];
               const entries = entriesByDay[index] || [];
@@ -1650,6 +1751,8 @@ export function unmount() {
     root.removeEventListener('pointerdown', onPointerDown);
     root.removeEventListener('pointerover', onBodyPointerOver);
   }
+  graveyardObserver?.disconnect();
+  graveyardObserver = null;
   window.removeEventListener('pointermove', onPointerMove);
   window.removeEventListener('pointerup', onPointerUp);
   window.removeEventListener('pointercancel', onPointerUp);
@@ -1661,6 +1764,7 @@ export function unmount() {
 }
 
 function afterRender(state) {
+  observeGraveyard();
   root.querySelectorAll('form').forEach((form) => {
     if (form.querySelector('[data-cat-level]')) syncCategoryFields(form);
     if (form.querySelector('select[name="recurrence"]')) syncRecurrenceFields(form);
@@ -1781,6 +1885,11 @@ function onClick(event) {
     case 'block-complete': ctx.completeBlock(id); break;
     case 'block-miss': ctx.requestMiss(id); break;
     case 'block-missed-direct': ctx.missBlock(id); break;
+    case 'graveyard-edit': graveyardEditing = id; ctx.refresh(); break;
+    case 'graveyard-edit-cancel': graveyardEditing = null; ctx.refresh(); break;
+    case 'graveyard-revive':
+      ctx.updateBlock(id, { date: todayStr(), dueAt: new Date(Date.now() + 86400000).toISOString() });
+      break;
     case 'block-edit': editingBlock = id; ctx.refresh(); break;
     case 'block-edit-cancel': editingBlock = null; ctx.refresh(); break;
     case 'block-delete': ctx.deleteBlock(id); break;
@@ -1935,6 +2044,18 @@ function onSubmit(event) {
       drafts.woName = '';
       break;
     }
+      break;
+    case 'graveyard-edit':
+      ctx.updateBlock(form.dataset.id, {
+        title: get('title'), domain: get('domain'), energyWindow: get('energyWindow'),
+        date: get('date') || undefined,
+        durationMinutes: Number(get('durationMinutes')) || 30,
+        disciplineWeight: Number(get('disciplineWeight')) || 0,
+        recurrence: get('recurrence') || 'once',
+        dueAt: get('dueAt') ? new Date(get('dueAt')).toISOString() : null,
+        autoMiss: true
+      });
+      graveyardEditing = null;
       break;
     case 'block-edit':
       ctx.updateBlock(form.dataset.id, {

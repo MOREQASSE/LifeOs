@@ -25,6 +25,9 @@ let editingRoadmap = null;
 let editingBlock = null;
 let editingWorkout = null;
 let editingBook = null;
+let graveyardEditing = null;
+let graveyardShown = 5;
+let graveyardObserver = null;
 let bookSearchTimer = null;
 let bookSuggestions = [];
 let mainScroll = 0;
@@ -625,6 +628,85 @@ function pathsPanel(state) {
   </div>`;
 }
 
+function pastBlocks(state) {
+  const today = todayStr();
+  return state.blocks
+    .filter((block) => block.date < today)
+    .sort((a, b) => b.date.localeCompare(a.date) || (a.order ?? 99) - (b.order ?? 99));
+}
+
+function renderGraveyard(state) {
+  const buried = pastBlocks(state);
+  const shown = buried.slice(0, graveyardShown);
+  const tomb = (block) => {
+    if (graveyardEditing === block.id) {
+      return `<article class="tomb-m tomb--editing">
+        <form class="entity-edit m-form" data-form="graveyard-edit" data-id="${esc(block.id)}">
+          <div class="m-field"><label>Title</label><input class="m-input" name="title" value="${esc(block.title)}"></div>
+          <div class="m-form-row">
+            <div class="m-field"><label>Domain</label><select class="m-select" name="domain">${DOMAINS.map((d) => `<option value="${d}" ${block.domain === d ? 'selected' : ''}>${d}</option>`).join('')}</select></div>
+            <div class="m-field"><label>Energy</label><select class="m-select" name="energyWindow">${ENERGIES.map((e) => `<option value="${e}" ${block.energyWindow === e ? 'selected' : ''}>${e}</option>`).join('')}</select></div>
+          </div>
+          <div class="m-form-row">
+            <div class="m-field"><label>Date</label><input class="m-input" name="date" type="date" value="${esc(block.date)}"></div>
+            <div class="m-field"><label>Due</label><input class="m-input" name="dueAt" type="datetime-local" value="${esc(toLocalInput(block.dueAt))}"></div>
+          </div>
+          <div class="m-form-row">
+            <div class="m-field"><label>Minutes</label><input class="m-input" name="durationMinutes" type="number" value="${block.durationMinutes || 30}"></div>
+            <div class="m-field"><label>Recurrence</label>${recurrenceSelect(block.recurrence || 'once')}</div>
+          </div>
+          <div class="row"><button class="tap-btn" type="submit">${ic('save', 12)} SAVE</button><button type="button" class="tap-btn tap-btn--mini" data-action="graveyard-edit-cancel">CANCEL</button></div>
+        </form>
+      </article>`;
+    }
+    const statusIcon = block.status === 'completed' ? 'check' : block.status === 'missed' ? 'x' : 'ghost';
+    return `<article class="tomb-m tomb--${esc(block.status)}">
+      <span class="tomb__rip">RIP</span>
+      <div class="tomb-m__icon">${ic(statusIcon, 16)}</div>
+      <h4 class="tomb-m__title">${esc(block.title)}</h4>
+      <div class="tomb-m__meta">${esc(block.date)} · ${esc(block.domain.toUpperCase())} · ${block.durationMinutes || 30}m</div>
+      <div class="tomb-m__actions">
+        ${block.status === 'missed'
+          ? `<button class="tap-btn tap-btn--mini" data-action="block-miss" data-id="${esc(block.id)}" title="Late pass">${ic('circle-x', 12)}</button>`
+          : block.status !== 'completed'
+            ? `<button class="tap-btn tap-btn--mini" data-action="block-complete" data-id="${esc(block.id)}">${ic('check', 12)}</button>
+               <button class="tap-btn tap-btn--mini" data-action="block-missed-direct" data-id="${esc(block.id)}">${ic('x', 12)}</button>`
+            : `<span class="chip chip--muted">${ic('check', 9)} DONE</span>`}
+        <button class="tap-btn tap-btn--mini" data-action="graveyard-revive" data-id="${esc(block.id)}" title="Revive to today">${ic('rotate-ccw', 12)}</button>
+        <button class="tap-btn tap-btn--mini" data-action="graveyard-edit" data-id="${esc(block.id)}">${ic('pencil', 12)}</button>
+        <button class="tap-btn tap-btn--mini" data-action="block-delete" data-id="${esc(block.id)}">${ic('trash-2', 12)}</button>
+      </div>
+    </article>`;
+  };
+
+  return `<section class="graveyard-m">
+    <div class="graveyard-m__head">
+      <span>${ic('skull', 14)} TASK GRAVEYARD</span>
+      <span class="section-count">${buried.length} BURIED</span>
+    </div>
+    ${buried.length ? `
+      <div class="tomb-list-m">${shown.map(tomb).join('')}</div>
+      ${shown.length < buried.length
+        ? '<div class="tomb-sentinel" data-graveyard-sentinel>Digging…</div>'
+        : '<div class="tomb-end">☠</div>'}
+    ` : '<div class="empty-state">Nothing buried yet.</div>'}
+  </section>`;
+}
+
+function observeGraveyard() {
+  graveyardObserver?.disconnect();
+  graveyardObserver = null;
+  const sentinel = root?.querySelector('[data-graveyard-sentinel]');
+  if (!sentinel || typeof IntersectionObserver === 'undefined') return;
+  graveyardObserver = new IntersectionObserver((entries) => {
+    if (entries.some((entry) => entry.isIntersecting)) {
+      graveyardShown += 5;
+      ctx?.refresh();
+    }
+  }, { root: root.querySelector('.tactical-main'), threshold: 0.1 });
+  graveyardObserver.observe(sentinel);
+}
+
 function gymPanel(state) {
   const workouts = state.workouts;
   return `<div class="panel">
@@ -732,7 +814,8 @@ function gymPanel(state) {
               </div>
             </div>
           </article>`).join('') : '<div class="empty-state">Reading queue empty.</div>'}
-      </div>`}
+      </div>
+      ${renderGraveyard(state)}`}
   </div>`;
 }
 
@@ -854,6 +937,8 @@ export function unmount() {
     root.removeEventListener('input', onInput);
   }
   clearTimeout(bookSearchTimer);
+  graveyardObserver?.disconnect();
+  graveyardObserver = null;
   root = null;
 }
 
@@ -879,6 +964,7 @@ function buildShell(state, config) {
 }
 
 function afterRender() {
+  observeGraveyard();
   root.querySelectorAll('form').forEach((form) => {
     if (form.querySelector('[data-cat-level]')) syncCategoryFields(form);
     if (form.querySelector('select[name="recurrence"]')) syncRecurrenceFields(form);
@@ -954,6 +1040,11 @@ function onClick(event) {
     case 'block-complete': ctx.completeBlock(id); break;
     case 'block-miss': ctx.requestMiss(id); break;
     case 'block-missed-direct': ctx.missBlock(id); break;
+    case 'graveyard-edit': graveyardEditing = id; ctx.refresh(); break;
+    case 'graveyard-edit-cancel': graveyardEditing = null; ctx.refresh(); break;
+    case 'graveyard-revive':
+      ctx.updateBlock(id, { date: todayStr(), dueAt: new Date(Date.now() + 86400000).toISOString() });
+      break;
     case 'block-edit': editingBlock = id; ctx.refresh(); break;
     case 'block-edit-cancel': editingBlock = null; ctx.refresh(); break;
     case 'block-delete': ctx.deleteBlock(id); break;
@@ -1009,6 +1100,18 @@ function onClick(event) {
       ctx.refresh();
       break;
     }
+    case 'graveyard-edit':
+      ctx.updateBlock(form.dataset.id, {
+        title: get('title'), domain: get('domain'), energyWindow: get('energyWindow'),
+        date: get('date') || undefined,
+        durationMinutes: Number(get('durationMinutes')) || 30,
+        disciplineWeight: Number(get('disciplineWeight')) || 0,
+        recurrence: get('recurrence') || 'once',
+        dueAt: get('dueAt') ? new Date(get('dueAt')).toISOString() : null,
+        autoMiss: true
+      });
+      graveyardEditing = null;
+      break;
     case 'block-edit':
       ctx.updateBlock(form.dataset.id, {
         title: get('title'), domain: get('domain'), energyWindow: get('energyWindow'),

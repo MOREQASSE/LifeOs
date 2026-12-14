@@ -275,6 +275,7 @@ function requestMissPass(blockId) {
       <div class="annihilate-dialog__head">
         <i data-lucide="circle-x" width="20" height="20"></i>
         <h2>ONE-TIME PASS</h2>
+        <button type="button" class="miss-close" data-miss="cancel" aria-label="Close" title="Close">✕</button>
       </div>
       <div class="annihilate-dialog__body">
         <p>Stubborn little one, aren't you? You can't take no for an answer?</p>
@@ -294,12 +295,22 @@ function requestMissPass(blockId) {
   document.body.appendChild(modal);
   if (window.lucide?.createIcons) window.lucide.createIcons();
 
-  const close = () => modal.remove();
-  modal.querySelector('[data-miss="cancel"]').addEventListener('click', close);
-  modal.addEventListener('click', (event) => { if (event.target === modal) close(); });
-  modal.querySelector('[data-miss="confirm"]').addEventListener('click', async () => {
-    close();
-    await ctx.completeBlock(blockId, { late: true });
+  const close = () => {
+    document.removeEventListener('keydown', onKey);
+    modal.remove();
+  };
+  const onKey = (event) => {
+    if (event.key === 'Escape') close();
+  };
+  document.addEventListener('keydown', onKey);
+  modal.addEventListener('click', (event) => {
+    if (event.target === modal) { close(); return; }
+    const action = event.target.closest('[data-miss]')?.dataset.miss;
+    if (action === 'cancel') close();
+    else if (action === 'confirm') {
+      close();
+      ctx.completeBlock(blockId, { late: true });
+    }
   });
 }
 

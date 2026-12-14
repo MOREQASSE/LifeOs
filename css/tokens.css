@@ -350,6 +350,8 @@ form.is-weekly .btn[type="submit"] { flex: 1 1 100%; transition: flex-grow .25s 
 .annihilate-btn--go { background: var(--accent-crimson); color: #fff; }
 .annihilate-btn--stay { background: var(--bg-panel); color: var(--ink-primary); }
 .annihilate-btn--late { background: var(--accent-volt); color: var(--ink-primary); }
+.miss-close { margin-left: auto; width: 32px; height: 32px; flex: 0 0 32px; border: 2px solid #fff; background: transparent; color: #fff; font-family: var(--font-mono); font-size: 13px; font-weight: 800; cursor: pointer; box-shadow: 2px 2px 0 rgba(0,0,0,.4); }
+.miss-close:hover { background: var(--accent-crimson); }
 .annihilate-btn:hover { transform: translate(-2px, -2px); box-shadow: 6px 6px 0 var(--ink-primary); }
 .annihilate-btn:active { transform: translate(4px, 4px); box-shadow: none; }
 @keyframes fadeIn { from { opacity: 0; } }
