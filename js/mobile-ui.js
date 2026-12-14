@@ -319,7 +319,7 @@ function ensureSteppers(state) {
   for (const workout of state.workouts) {
     if (!steppers[workout.id]) {
       steppers[workout.id] = {
-        sets: Number(workout.targetSets) || 3,
+        sets: 1,
         reps: parseInt(workout.targetReps, 10) || 8,
         weightKg: Number(workout.currentWeightKg) || 0
       };
@@ -734,10 +734,12 @@ function gymPanel(state) {
               </form>
             </article>`;
           }
-          const values = steppers[w.id] || { sets: 3, reps: 8, weightKg: 0 };
-          const todaySets = (w.history || []).filter((item) => item.date === todayStr()).length;
+          const values = steppers[w.id] || { sets: 1, reps: 8, weightKg: 0 };
+          const todaySets = (w.history || [])
+            .filter((item) => item.date === todayStr())
+            .reduce((sum, item) => sum + (Number(item.sets) || 0), 0);
           const categoriesOf = [w.category, ...(w.additionalCategories || [])].filter(Boolean).map((c) => String(c).toUpperCase()).join(' + ');
-          return `<article class="exercise-m ${todaySets ? 'is-logged' : ''} ${w.isBodyweight ? 'is-bodyweight' : ''}">
+          return `<article class="exercise-m ${todaySets ? `is-logged is-logged-${Math.min(3, todaySets)}` : ''} ${w.isBodyweight ? 'is-bodyweight' : ''}">
             <div class="exercise-m__head">
               <div><div class="exercise-m__name">${ic('dumbbell', 13)} ${esc(w.name)}</div><div class="exercise-m__cat">${esc(categoriesOf)} // ${todaySets} SETS TODAY // ${w.isBodyweight ? 'Body' : `${w.currentWeightKg}KG`} // LAST ${esc(w.lastPerformed || 'NEVER')}</div></div>
               <div class="row">
@@ -1093,7 +1095,7 @@ function onClick(event) {
     case 'book-edit-cancel': editingBook = null; ctx.refresh(); break;
     case 'book-delete': ctx.deleteBook(id); break;
     case 'step': {
-      if (!steppers[id]) steppers[id] = { sets: 3, reps: 8, weightKg: 0 };
+      if (!steppers[id]) steppers[id] = { sets: 1, reps: 8, weightKg: 0 };
       const amount = Number(delta) || 1;
       const step = field === 'weightKg' ? 2.5 : 1;
       steppers[id][field] = Math.max(0, Number(steppers[id][field] || 0) + amount * step);
@@ -1148,7 +1150,7 @@ function onClick(event) {
     case 'log-set': {
       const card = button.closest('.exercise-m');
       ctx.logSet(id, {
-        ...(steppers[id] || { sets: 3, reps: 8, weightKg: 0 }),
+        ...(steppers[id] || { sets: 1, reps: 8, weightKg: 0 }),
         isBodyweight: card?.querySelector('input[name="isBodyweight"]')?.value === '1'
       });
       break;

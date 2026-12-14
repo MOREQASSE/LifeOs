@@ -10,7 +10,7 @@ import {
 } from './store.js';
 import {
   setEnergy, rerouteDay, markMissed, completeBlock, auditMisses, auditTrainingMisses,
-  getDamage, predictDueAt, awardTrainingCompletion, awardBookCompletion, refundMissPenalty, deleteBlockWithRefund, deleteRoadmapWithCleanup
+  getDamage, predictDueAt, awardTrainingPoints, awardBookCompletion, refundMissPenalty, deleteBlockWithRefund, deleteRoadmapWithCleanup
 } from './discipline.js';
 import { runAgentLoop } from './ai-adapter.js';
 import { buildMilestoneBlocks } from './tools.js';
@@ -955,9 +955,11 @@ const ctx = {
         bodyweight
       }]
     });
-    const awarded = await awardTrainingCompletion(workout, Number(payload.sets) || 1);
+    const points = await awardTrainingPoints(workout, {
+      sets: Number(payload.sets) || 1, reps: Number(payload.reps) || 0, weightKg: weight, bodyweight
+    });
     playClick();
-    toast(`${quip('set')} (${payload.sets}×${payload.reps} @ ${bodyweight ? 'BODYWEIGHT' : `${weight}kg`})${awarded ? ' // TARGET HIT +1 PT' : ''}`, 'good');
+    toast(`${quip('set')} (${payload.sets}×${payload.reps} @ ${bodyweight ? 'BODYWEIGHT' : `${weight}kg`})${points ? ` // +${points} PTS` : ''}`, 'good');
   }),
 
   addBook: (payload) => withUndo(async () => {

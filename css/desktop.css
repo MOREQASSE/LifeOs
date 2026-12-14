@@ -475,7 +475,9 @@
 /* -------------------------- workspace components ------------------------- */
 
 .roadmap-card, .workout-card, .book-card { border: var(--border-thin); padding: 9px; background: #fff; box-shadow: var(--shadow-hard-sm); }
-.workout-card.is-logged { background: #CDEBCE; border-color: #2F7D3A; }
+.workout-card.is-logged-1 { background: #E7F5E4; border-color: #2F7D3A; }
+.workout-card.is-logged-2 { background: #B9E4C0; border-color: #25702F; }
+.workout-card.is-logged-3 { background: #7FC98F; border-color: #1E6B2A; }
 .book-card.is-finished { background: #CDEBCE; border-color: #2F7D3A; }
 .cat-field { min-width: 0; }
 .cat-field [hidden], .wo-new-category[hidden] { display: none !important; }

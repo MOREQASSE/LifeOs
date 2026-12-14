@@ -1294,7 +1294,9 @@ function renderWorkoutGrid(state) {
     ? state.workouts
     : state.workouts.filter((w) => expandCategories(categoriesOf(w)).includes(activeCategory));
   return workouts.length ? workouts.map((w) => {
-    const todaySets = (w.history || []).filter((item) => item.date === today).length;
+    const todaySets = (w.history || [])
+      .filter((item) => item.date === today)
+      .reduce((sum, item) => sum + (Number(item.sets) || 0), 0);
     return editingWorkout === w.id ? `
     <article class="workout-card is-editing">
       <form class="entity-edit" data-form="workout-edit" data-id="${esc(w.id)}">
@@ -1309,7 +1311,7 @@ function renderWorkoutGrid(state) {
         <div class="row"><button class="btn btn--sm btn--primary" type="submit">${ic('save', 11)} SAVE</button><button type="button" class="btn btn--sm" data-action="workout-edit-cancel">CANCEL</button></div>
       </form>
     </article>` : `
-    <article class="workout-card ${todaySets ? 'is-logged' : ''}">
+    <article class="workout-card ${todaySets ? `is-logged is-logged-${Math.min(3, todaySets)}` : ''}">
       <div class="exercise-head">
         <div><div class="exercise-name">${ic('dumbbell', 13)} ${esc(w.name)}</div><div class="exercise-meta">${categoriesOf(w).map((c) => esc(String(c).toUpperCase())).join(' + ')} // ${w.targetSets} SETS × ${esc(w.targetReps)} REPS // ${w.isBodyweight ? 'Body' : `${w.currentWeightKg} KG`}</div></div>
         <div class="row">
@@ -1319,7 +1321,7 @@ function renderWorkoutGrid(state) {
         </div>
       </div>
       <form class="log-row" data-form="log-set" data-id="${esc(w.id)}">
-        <div class="field"><label>Sets</label><input name="sets" type="number" value="${w.targetSets}"></div>
+        <div class="field"><label>Sets</label><input name="sets" type="number" value="1" min="1"></div>
         <div class="field"><label>Reps</label><input name="reps" type="number" value="${parseInt(w.targetReps, 10) || 8}"></div>
         <div class="field weight-field is-readonly">
           <label>Weight (Kg)</label>

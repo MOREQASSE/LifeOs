@@ -461,19 +461,49 @@ export function totalExerciseCompletions() {
   return getState().workouts.reduce((sum, workout) => sum + exerciseCompletionDays(workout), 0);
 }
 
-/** Subtle momentum: +1 ledger point the first time today's target is crossed. */
-export async function awardTrainingCompletion(workout, addedSets) {
-  const target = Number(workout.targetSets) || 3;
-  if (target <= 0) return false;
-  const before = setsLoggedOn(workout, todayStr());
-  const after = before + (Number(addedSets) || 0);
-  if (!(before < target && after >= target)) return false;
+export const TRAINING_DAILY_CAP = 30;
+
+/**
+ * Dynamic per-log momentum (multiplicative, replaces the old flat +1):
+ * POINTS = clamp(round(10 × S × R × W), 3, 10), capped at 30 training pts/day.
+ * S = cumulative sets today capped at 3, /3. R/W are relative to the user's
+ * own history for this exercise; bodyweight is the maximum weight factor.
+ */
+export async function awardTrainingPoints(workout, logEntry = {}) {
+  const sets = Math.max(0, Number(logEntry.sets) || 0);
+  const reps = Math.max(0, Number(logEntry.reps) || 0);
+  if (sets <= 0) return 0;
+  const bodyweight = Boolean(logEntry.bodyweight ?? workout.isBodyweight);
+  const weight = bodyweight ? null : (Number(logEntry.weightKg) || 0);
+
+  const today = todayStr();
   const current = getState().discipline;
+  const alreadyToday = current.ledger
+    .filter((item) => item.timestamp.slice(0, 10) === today &&
+      /^Training logged:/.test(item.reason))
+    .reduce((sum, item) => sum + Math.max(0, item.delta), 0);
+  const remainingCap = TRAINING_DAILY_CAP - alreadyToday;
+  if (remainingCap <= 0) return 0;
+
+  const cumulativeSets = setsLoggedOn(workout, today) + sets;
+  const S = Math.min(cumulativeSets, 3) / 3;
+  const maxReps = Math.max(1, reps, ...(workout.history || []).map((h) => Number(h.reps) || 0));
+  const R = 0.35 + 0.65 * Math.min(1, reps / maxReps);
+  const maxKg = Math.max(1, weight || 0,
+    ...(workout.history || []).map((h) => (h.bodyweight ? 0 : (Number(h.weightKg) || 0))));
+  const W = bodyweight ? 1 : 0.35 + 0.65 * Math.min(1, weight / maxKg);
+
+  let points = Math.round(10 * S * R * W);
+  points = clamp(points, 3, 10);
+  points = Math.min(points, remainingCap);
+  if (points <= 0) return 0;
+
+  const load = bodyweight ? 'BODYWEIGHT' : `${weight}kg`;
   await setDiscipline({
-    points: Math.min(10000, current.points + 1),
-    ledger: [entry(1, `Training complete: ${workout.name}`, null), ...current.ledger].slice(0, 100)
+    points: Math.min(10000, current.points + points),
+    ledger: [entry(points, `Training logged: ${workout.name} (${sets}×${reps} @ ${load})`, null), ...current.ledger].slice(0, 100)
   });
-  return true;
+  return points;
 }
 
 /** Subtle momentum: +1 ledger point the first time a book is finished. */

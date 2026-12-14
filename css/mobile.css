@@ -241,6 +241,9 @@
 
 .exercise-m { border: 3px solid var(--ink-primary); box-shadow: var(--shadow-hard-sm); background: #fff; padding: 10px; }
 .exercise-m.is-logged { background: #CDEBCE; border-color: #2F7D3A; }
+.exercise-m.is-logged-1 { background: #E7F5E4; border-color: #2F7D3A; }
+.exercise-m.is-logged-2 { background: #B9E4C0; border-color: #25702F; }
+.exercise-m.is-logged-3 { background: #7FC98F; border-color: #1E6B2A; }
 .book-m.is-finished { background: #CDEBCE; border-color: #2F7D3A; }
 .graveyard-m { margin-top: 4px; border: 3px solid #24211D; background: linear-gradient(180deg, #57534B, #3E3A34 160px); box-shadow: var(--shadow-hard); padding: 11px; }
 .graveyard-m__head { display: flex; align-items: center; justify-content: space-between; color: #E8E4D9; font-family: var(--font-display); font-size: 12px; letter-spacing: .08em; margin-bottom: 10px; }

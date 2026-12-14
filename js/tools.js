@@ -7,7 +7,7 @@ import {
   getState, getConfig, getRecord, upsert, upsertMany, removeRecord,
   batch, uid, todayStr, addDays, addWorkoutCategory
 } from './store.js';
-import { rerouteDay, applyDisciplineAction, predictDueAt, awardTrainingCompletion, refundMissPenalty, deleteBlockWithRefund } from './discipline.js';
+import { rerouteDay, applyDisciplineAction, predictDueAt, awardTrainingPoints, refundMissPenalty, deleteBlockWithRefund } from './discipline.js';
 import { addBook } from './books-api.js';
 
 export const WRITE_TOOLS = new Set([
@@ -492,8 +492,8 @@ async function manageWorkout(args = {}) {
       history: [...(target.history || []), { date: todayStr(), sets, reps, weightKg: weight, bodyweight }]
     };
     await upsert('workouts', record);
-    const trainingComplete = await awardTrainingCompletion(target, sets);
-    return { ...summary('Set logged', record), sets, reps, weightKg: weight, bodyweight, trainingComplete, momentumPoints: trainingComplete ? 1 : 0 };
+    const momentumPoints = await awardTrainingPoints(target, { sets, reps, weightKg: weight, bodyweight });
+    return { ...summary('Set logged', record), sets, reps, weightKg: weight, bodyweight, momentumPoints };
   }
   throw new Error(`Unknown workout action: ${action}`);
 }
