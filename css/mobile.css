@@ -126,7 +126,7 @@
 .hero-mission__label { display: inline-flex; align-items: center; gap: 5px; }
 .giant-btn { display: inline-flex; align-items: center; justify-content: center; gap: 7px; }
 .panel-title, .panel-sub { display: flex; align-items: center; gap: 6px; }
-.chat-msg-m strong { display: flex; align-items: center; gap: 5px; }
+.chat-msg-m > strong { display: flex; align-items: center; gap: 5px; }
 .score-mini__num, .score-mini__label { display: flex; align-items: center; gap: 3px; }
 .gym-tab, .tap-btn, .strip-btn, .seg-btn { display: inline-flex; align-items: center; justify-content: center; gap: 5px; }
 .thumb-icon { display: grid; place-items: center; }
@@ -408,7 +408,7 @@
 .chat-msg-m--assistant { background: #fff; }
 .chat-msg-m--tool { align-self: stretch; background: var(--bg-sunk); font-family: var(--font-mono); font-size: 9px; border-left: 6px solid var(--accent-cyan); box-shadow: var(--shadow-hard-sm); }
 .chat-msg-m--error { align-self: stretch; background: #ffdede; border-left: 6px solid var(--accent-crimson); font-family: var(--font-mono); font-size: 10px; box-shadow: var(--shadow-hard-sm); }
-.chat-msg-m strong { display: block; font-family: var(--font-mono); font-size: 8px; letter-spacing: .08em; text-transform: uppercase; margin-bottom: 4px; }
+.chat-msg-m > strong { display: block; font-family: var(--font-mono); font-size: 8px; letter-spacing: .08em; text-transform: uppercase; margin-bottom: 4px; }
 .quick-m { display: flex; gap: 7px; padding: 9px 10px; overflow-x: auto; border-top: 4px solid var(--ink-primary); background: var(--accent-volt); flex: 0 0 auto; scrollbar-width: thin; scrollbar-color: var(--ink-primary) transparent; }
 .quick-m .tap-btn { flex: 0 0 auto; background: #fff; border: 3px solid var(--ink-primary); box-shadow: var(--shadow-hard-sm); min-height: 40px; }
 .quick-m::-webkit-scrollbar { height: 6px; }

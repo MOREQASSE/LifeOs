@@ -294,6 +294,31 @@ form.is-weekly .btn[type="submit"] { flex: 1 1 100%; transition: flex-grow .25s 
 
 .divider { height: 3px; background: var(--ink-primary); margin: 12px 0; }
 
+/* AI chat markdown (rendered by js/markdown.js) */
+.chat-msg__body { white-space: pre-wrap; overflow-wrap: anywhere; }
+.chat-msg__body > :first-child { margin-top: 0; }
+.chat-msg__body > :last-child { margin-bottom: 0; }
+.chat-p { margin: 0 0 6px; }
+.chat-h { font-family: var(--font-display); margin: 8px 0 4px; letter-spacing: .03em; }
+h3.chat-h { font-size: 12px; }
+h4.chat-h { font-size: 11px; }
+h5.chat-h, h6.chat-h { font-size: 10px; }
+.chat-ul, .chat-ol { margin: 2px 0 7px; padding-left: 18px; }
+.chat-ul li { list-style: disc; margin: 2px 0; }
+.chat-ol li { list-style: decimal; margin: 2px 0; }
+.chat-quote { border-left: 4px solid var(--ink-primary); background: var(--bg-sunk); margin: 4px 0 7px; padding: 3px 8px; }
+.chat-hr { border: none; border-top: 2px dashed var(--ink-primary); margin: 7px 0; }
+.chat-table-wrap { overflow-x: auto; margin: 4px 0 7px; border: var(--border-thin); box-shadow: var(--shadow-hard-sm); }
+.chat-table { border-collapse: collapse; width: 100%; font-size: 10px; line-height: 1.35; }
+.chat-table th { background: var(--ink-primary); color: #fff; text-align: left; font-family: var(--font-display); letter-spacing: .03em; }
+.chat-table th, .chat-table td { border: 1px solid var(--ink-primary); padding: 4px 6px; vertical-align: top; }
+.chat-table td { background: #fff; }
+.chat-table tbody tr:nth-child(even) td { background: var(--bg-sunk); }
+.chat-msg__body code { font-family: var(--font-mono); font-size: 10px; background: var(--bg-sunk); border: 1px solid var(--ink-primary); padding: 0 3px; }
+.chat-pre { border: var(--border-thin); background: var(--bg-sunk); padding: 7px; overflow-x: auto; margin: 4px 0 7px; white-space: pre; }
+.chat-pre code { border: none; background: none; padding: 0; }
+.chat-msg a, .chat-msg-m a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
+
 /* Domain accent strip */
 .domain-strip { width: 5px; align-self: stretch; flex: 0 0 5px; border-right: var(--border-thin); }
 .domain-academics { background: var(--domain-academics); }

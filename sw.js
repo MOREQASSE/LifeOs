@@ -1,6 +1,6 @@
 /* LifeOS Service Worker — Cache-First app shell + Stale-While-Revalidate assets. */
-const SHELL_CACHE = 'lifeos-shell-v2';
-const RUNTIME_CACHE = 'lifeos-runtime-v2';
+const SHELL_CACHE = 'lifeos-shell-v3';
+const RUNTIME_CACHE = 'lifeos-runtime-v3';
 
 const PRECACHE = [
   './',
@@ -20,7 +20,8 @@ const PRECACHE = [
   './js/books-api.js',
   './js/audio-fx.js',
   './js/desktop-ui.js',
-  './js/mobile-ui.js'
+  './js/mobile-ui.js',
+  './js/markdown.js'
 ];
 
 self.addEventListener('install', (event) => {

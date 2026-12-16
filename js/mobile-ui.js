@@ -9,6 +9,7 @@ import {
 } from './store.js';
 import { testProviderConnection } from './ai-adapter.js';
 import { searchBookSuggestions } from './books-api.js';
+import { renderMarkdown } from './markdown.js';
 import { trainingStatsFor } from './discipline.js';
 
 const ENERGIES = ['peak', 'steady', 'low'];
@@ -828,7 +829,7 @@ function aiSheet(state, config) {
   const messages = chat.length ? chat.map((msg) => `
     <div class="chat-msg-m chat-msg-m--${esc(msg.kind || msg.role)}">
       <strong>${ic(msg.kind === 'tool' ? 'wrench' : msg.kind === 'error' ? 'triangle-alert' : msg.role === 'user' ? 'user' : 'bot', 10)} ${esc(msg.kind === 'tool' ? 'TOOL' : msg.kind === 'error' ? 'ERROR' : msg.role === 'user' ? 'YOU' : 'COACH')}</strong>
-      <div>${esc(msg.content)}</div>
+      <div class="chat-msg__body">${msg.role === 'assistant' && msg.kind !== 'error' && msg.kind !== 'tool' ? renderMarkdown(msg.content) : esc(msg.content)}</div>
     </div>`).join('') : '<div class="chat-empty">COACH READY. FULL AUTHORITY. UNDO ARMED.</div>';
 
   const aiView = `

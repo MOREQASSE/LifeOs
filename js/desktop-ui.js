@@ -9,6 +9,7 @@ import {
 } from './store.js';
 import { testProviderConnection } from './ai-adapter.js';
 import { searchBookSuggestions } from './books-api.js';
+import { renderMarkdown } from './markdown.js';
 import { trainingStatsFor, totalExerciseCompletions, isExerciseDoneToday } from './discipline.js';
 
 const ENERGIES = ['peak', 'steady', 'low'];
@@ -1482,7 +1483,7 @@ function dock(state, config) {
   const chatHtml = chat.length ? chat.map((msg) => `
     <div class="chat-msg chat-msg--${esc(msg.kind || msg.role)}">
       <strong>${ic(msg.kind === 'tool' ? 'wrench' : msg.kind === 'error' ? 'triangle-alert' : msg.role === 'user' ? 'user' : 'bot', 11)} ${esc(msg.kind === 'tool' ? 'TOOL OUTPUT' : msg.kind === 'error' ? 'ERROR' : msg.role === 'user' ? 'YOU' : 'COACH')}</strong>
-      <div>${esc(msg.content)}</div>
+      <div class="chat-msg__body">${msg.role === 'assistant' && msg.kind !== 'error' && msg.kind !== 'tool' ? renderMarkdown(msg.content) : esc(msg.content)}</div>
     </div>`).join('') : '<div class="chat-empty">COACH ONLINE.<br>Ask for a plan, a reroute or a reality check.<br>Authority: FULL // Undo: ALWAYS</div>';
 
   const aiView = `

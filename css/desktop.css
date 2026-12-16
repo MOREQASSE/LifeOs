@@ -395,7 +395,7 @@
 .milestone-edit-row input[type="text"], .milestone-edit-row input:not([type]) { flex: 1; min-width: 0; border: var(--border-thin); padding: 4px 5px; font-size: 10px; }
 .roadmap-card.is-editing { border-color: var(--accent-violet); }
 .mission__title { display: flex; align-items: center; gap: 8px; }
-.chat-msg strong { display: flex; align-items: center; gap: 5px; }
+.chat-msg > strong { display: flex; align-items: center; gap: 5px; }
 
 .lane-add { border: 2px dashed var(--ink-muted); background: transparent; padding: 5px; font-family: var(--font-mono); font-size: 9px; text-transform: uppercase; }
 .lane-add:hover { border-color: var(--ink-primary); background: var(--accent-volt); }
@@ -460,7 +460,7 @@
 .chat-msg--system { align-self: center; background: var(--bg-sunk); color: var(--ink-muted); font-family: var(--font-mono); font-size: 9px; box-shadow: none; border-style: dashed; }
 .chat-msg--tool { align-self: stretch; background: var(--bg-sunk); font-family: var(--font-mono); font-size: 9px; border-left: 5px solid var(--accent-cyan); box-shadow: none; }
 .chat-msg--error { align-self: stretch; background: #ffdede; border-left: 5px solid var(--accent-crimson); font-family: var(--font-mono); font-size: 10px; }
-.chat-msg strong { display: block; font-family: var(--font-mono); font-size: 9px; text-transform: uppercase; letter-spacing: .07em; margin-bottom: 3px; }
+.chat-msg > strong { display: block; font-family: var(--font-mono); font-size: 9px; text-transform: uppercase; letter-spacing: .07em; margin-bottom: 3px; }
 .chat-empty { margin: auto; text-align: center; font-family: var(--font-mono); font-size: 10px; color: var(--ink-muted); text-transform: uppercase; line-height: 1.7; }
 
 .quick-row { display: flex; gap: 5px; flex-wrap: wrap; padding: 8px; border-top: var(--border-thin); background: var(--bg-sunk); }
