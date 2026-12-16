@@ -24,6 +24,7 @@ let sheetOpen = false;
 let sheetView = 'ai';
 let editingRoadmap = null;
 let editingBlock = null;
+let editingChatIndex = null;
 let editingWorkout = null;
 let editingBook = null;
 let graveyardEditing = null;
@@ -824,13 +825,63 @@ function gymPanel(state) {
 
 /* -------------------------------- AI sheet -------------------------------- */
 
+async function copyChatMessage(index, button) {
+  const msg = ctx.getChat()[index];
+  if (!msg) return;
+  const text = String(msg.content ?? '');
+  try {
+    if (!navigator.clipboard?.writeText) throw new Error('clipboard unavailable');
+    await navigator.clipboard.writeText(text);
+  } catch (_) {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    try { document.execCommand('copy'); } catch (_) { /* noop */ }
+    ta.remove();
+  }
+  ctx.notify('COPIED TO CLIPBOARD', 'good');
+  if (button) {
+    button.classList.add('is-copied');
+    button.innerHTML = ic('check', 12);
+    window.lucide?.createIcons({ attrs: { 'stroke-width': 2.5 } });
+    setTimeout(() => {
+      button.innerHTML = ic('copy', 12);
+      window.lucide?.createIcons({ attrs: { 'stroke-width': 2.5 } });
+      button.classList.remove('is-copied');
+    }, 1200);
+  }
+}
+
 function aiSheet(state, config) {
   const chat = ctx.getChat();
-  const messages = chat.length ? chat.map((msg) => `
+  const messages = chat.length ? chat.map((msg, idx) => {
+    const isEditing = editingChatIndex === idx && msg.role === 'user';
+    const editCount = Number(msg.editCount) || 0;
+    const bodyHtml = isEditing ? `
+      <form class="chat-edit-form" data-form="chat-edit" data-index="${idx}">
+        <textarea name="message">${esc(msg.content)}</textarea>
+        <div class="chat-edit-row">
+          <button class="tap-btn tap-btn--mini" type="submit">SAVE &amp; RESEND</button>
+          <button class="tap-btn tap-btn--mini" type="button" data-action="chat-edit-cancel">CANCEL</button>
+        </div>
+        <div class="chat-edit-hint">EDIT ${editCount}/3 // RESENDING UNDOES PREVIOUS AI ACTIONS</div>
+      </form>` : `<div class="chat-msg__body">${msg.role === 'assistant' && msg.kind !== 'error' && msg.kind !== 'tool' ? renderMarkdown(msg.content) : esc(msg.content)}</div>`;
+    const actions = isEditing ? '' : `<div class="chat-actions">
+      <button type="button" class="chat-act" data-action="chat-copy" data-index="${idx}" title="Copy" aria-label="Copy">${ic('copy', 12)}</button>
+      ${msg.role === 'user' && !ctx.isBusy() ? `
+      <button type="button" class="chat-act" data-action="chat-edit" data-index="${idx}" title="Edit" aria-label="Edit" ${editCount >= 3 ? 'disabled' : ''}>${ic('pencil', 12)}</button>
+      <button type="button" class="chat-act" data-action="chat-resend" data-index="${idx}" title="Resend" aria-label="Resend">${ic('refresh-ccw', 12)}</button>` : ''}
+    </div>`;
+    return `
     <div class="chat-msg-m chat-msg-m--${esc(msg.kind || msg.role)}">
       <strong>${ic(msg.kind === 'tool' ? 'wrench' : msg.kind === 'error' ? 'triangle-alert' : msg.role === 'user' ? 'user' : 'bot', 10)} ${esc(msg.kind === 'tool' ? 'TOOL' : msg.kind === 'error' ? 'ERROR' : msg.role === 'user' ? 'YOU' : 'COACH')}</strong>
-      <div class="chat-msg__body">${msg.role === 'assistant' && msg.kind !== 'error' && msg.kind !== 'tool' ? renderMarkdown(msg.content) : esc(msg.content)}</div>
-    </div>`).join('') : '<div class="chat-empty">COACH READY. FULL AUTHORITY. UNDO ARMED.</div>';
+      ${bodyHtml}
+      ${actions}
+    </div>`;
+  }).join('') : '<div class="chat-empty">COACH READY. FULL AUTHORITY. UNDO ARMED.</div>';
 
   const aiView = `
     <div class="chat-log-m">${messages}</div>
@@ -977,6 +1028,11 @@ function afterRender() {
       if (warning) warning.hidden = (Number(input.value) || 0) <= 3;
     });
   });
+  const editTa = root.querySelector('[data-form="chat-edit"] textarea');
+  if (editTa) {
+    editTa.focus();
+    editTa.setSelectionRange(editTa.value.length, editTa.value.length);
+  }
   if (window.lucide?.createIcons) window.lucide.createIcons({ attrs: { 'stroke-width': 2.5 } });
 }
 
@@ -1158,6 +1214,10 @@ function onClick(event) {
     }
     case 'ai-quick': ctx.sendAI(prompt); break;
     case 'clear-chat': ctx.clearChat(); break;
+    case 'chat-copy': copyChatMessage(Number(button.dataset.index), button); break;
+    case 'chat-edit': editingChatIndex = Number(button.dataset.index); ctx.refresh(); break;
+    case 'chat-edit-cancel': editingChatIndex = null; ctx.refresh(); break;
+    case 'chat-resend': editingChatIndex = null; ctx.resendUserMessage(Number(button.dataset.index)); break;
     case 'refresh-models': refreshModelOptions('openrouter', 'mModel'); break;
     case 'test-ai': testAiSettings(); break;
     case 'ai-settings-save': saveAiSettings(); break;
@@ -1289,6 +1349,13 @@ function onSubmit(event) {
       const message = get('message');
       if (message) ctx.sendAI(message);
       drafts.mChatMessage = '';
+      break;
+    }
+    case 'chat-edit': {
+      const message = get('message');
+      const index = Number(form.dataset.index);
+      editingChatIndex = null;
+      if (message) ctx.editUserMessage(index, message);
       break;
     }
     default: break;

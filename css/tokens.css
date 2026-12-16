@@ -318,6 +318,18 @@ h5.chat-h, h6.chat-h { font-size: 10px; }
 .chat-pre { border: var(--border-thin); background: var(--bg-sunk); padding: 7px; overflow-x: auto; margin: 4px 0 7px; white-space: pre; }
 .chat-pre code { border: none; background: none; padding: 0; }
 .chat-msg a, .chat-msg-m a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
+.chat-actions { display: flex; gap: 4px; margin-top: 6px; }
+.chat-act { display: inline-grid; place-items: center; border: none; background: transparent; box-shadow: none; color: var(--ink-muted); cursor: pointer; padding: 3px; line-height: 0; transition: color .15s ease, transform .15s ease; }
+.chat-act:hover { color: var(--ink-primary); }
+.chat-act:active { transform: scale(.9); }
+.chat-act:focus-visible { outline: 2px solid var(--accent-crimson); outline-offset: 1px; color: var(--ink-primary); }
+.chat-act:disabled { opacity: .35; cursor: not-allowed; }
+.chat-act.is-copied { color: #1E6B2A; }
+.chat-edit-form { margin-top: 2px; }
+.chat-edit-form textarea { width: 100%; border: var(--border-thin); padding: 8px; font-family: inherit; font-size: 12px; min-height: 64px; resize: vertical; outline: none; background: #fff; color: var(--ink-primary); }
+.chat-edit-form textarea:focus { box-shadow: 3px 3px 0 var(--accent-violet); }
+.chat-edit-row { display: flex; gap: 6px; margin-top: 6px; align-items: center; flex-wrap: wrap; }
+.chat-edit-hint { font-family: var(--font-mono); font-size: 8px; color: var(--ink-muted); margin-top: 5px; text-transform: uppercase; letter-spacing: .05em; }
 
 /* Domain accent strip */
 .domain-strip { width: 5px; align-self: stretch; flex: 0 0 5px; border-right: var(--border-thin); }

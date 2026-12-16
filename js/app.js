@@ -35,6 +35,7 @@ let redoStack = [];
 let aiChat = [];
 let aiHistory = [];
 let aiBusy = false;
+const MAX_CHAT_EDITS = 3;
 
 /* ----------------------------- undo manager ------------------------------- */
 
@@ -693,6 +694,55 @@ async function withUndo(fn) {
   });
 }
 
+/**
+ * Edit/Resend a user prompt: roll state back to the snapshot taken just
+ * before that prompt's AI turn (undoing everything the AI did in response),
+ * truncate the chat + model history at that message, then send again.
+ * Edits are capped at MAX_CHAT_EDITS per message; resends are not counted.
+ */
+async function replayUserMessage(index, message, isEdit) {
+  if (aiBusy) return;
+  const original = aiChat[index];
+  if (!original || original.role !== 'user') return;
+  const text = String((isEdit ? message : original.content) || '').trim();
+  if (!text) return;
+  const editCount = Number(original.editCount) || 0;
+  if (isEdit && editCount >= MAX_CHAT_EDITS) {
+    toast('MAX 3 EDITS REACHED FOR THIS MESSAGE', 'bad');
+    return;
+  }
+  const snapshotBefore = original.snapshotBefore || null;
+  aiBusy = true;
+  try {
+    await enqueueMutation(async () => {
+      pushUndo();
+      if (snapshotBefore) await restoreSnapshot(snapshotBefore);
+    });
+  } catch (error) {
+    console.error('[LifeOS] chat replay rollback failed', error);
+    toast('ROLLBACK FAILED — NOTHING RESENT', 'bad');
+    aiBusy = false;
+    refresh();
+    return;
+  }
+  aiChat = aiChat.slice(0, index);
+  aiHistory = [];
+  for (let i = 0; i < aiChat.length; i += 1) {
+    const msg = aiChat[i];
+    const next = aiChat[i + 1];
+    if (msg.role === 'user' && next?.role === 'assistant' && next.kind === 'assistant') {
+      aiHistory.push({ role: 'user', content: msg.content }, { role: 'assistant', content: next.content });
+    }
+  }
+  if (aiHistory.length > 12) aiHistory = aiHistory.slice(-12);
+  aiBusy = false;
+  refresh();
+  await ctx.sendAI(text, {
+    editCount: isEdit ? editCount + 1 : editCount,
+    snapshotBefore
+  });
+}
+
 const ctx = {
   refresh,
   notify: (message, kind) => toast(message, kind),
@@ -1000,7 +1050,7 @@ const ctx = {
     toastQuip('clear');
   },
 
-  sendAI: async (message) => {
+  sendAI: async (message, replayMeta = null) => {
     const text = String(message || '').trim();
     if (!text || aiBusy) return;
     const config = getConfig();
@@ -1012,7 +1062,11 @@ const ctx = {
     }
 
     aiBusy = true;
-    aiChat.push({ role: 'user', kind: 'user', content: text });
+    aiChat.push({
+      role: 'user', kind: 'user', content: text,
+      editCount: replayMeta?.editCount || 0,
+      snapshotBefore: replayMeta?.snapshotBefore || captureSnapshot()
+    });
     refresh();
 
     try {
@@ -1056,6 +1110,9 @@ const ctx = {
       refresh();
     }
   },
+
+  editUserMessage: (index, message) => replayUserMessage(index, message, true),
+  resendUserMessage: (index) => replayUserMessage(index, null, false),
 
   exportBackup: () => {
     const blob = new Blob([exportBackupJSON()], { type: 'application/json' });
