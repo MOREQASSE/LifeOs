@@ -461,7 +461,7 @@ export function totalExerciseCompletions() {
   return getState().workouts.reduce((sum, workout) => sum + exerciseCompletionDays(workout), 0);
 }
 
-export const TRAINING_DAILY_CAP = 30;
+export const TRAINING_DAILY_CAP = 80;
 
 /**
  * Dynamic per-log momentum (multiplicative, replaces the old flat +1):
